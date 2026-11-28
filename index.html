@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Butta BA · Gallery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500&display=swap">
+<link rel="stylesheet" href="css/gallery.css">
+</head>
+<body>
+<main id="view" aria-label="Gallery hall. Scroll to walk, swipe sideways or drag to look."></main>
+
+<header class="hud" id="brand"><span class="mark">B</span><span>Butta BA</span></header>
+<div class="hud" id="tod" title="The skylights follow your local time"><i aria-hidden="true"></i><span></span></div>
+<button class="hud" id="mute" type="button" aria-pressed="false"><i aria-hidden="true"></i><span>Music on</span></button>
+
+<nav id="rail" aria-label="Pieces in the gallery"><div id="railMarker"></div></nav>
+
+<div id="intro" aria-hidden="true">
+  <div class="mouse"><i></i></div>
+  <p class="desk">Scroll to walk · drag or swipe sideways to look</p>
+  <p class="tap">Swipe up to walk · swipe sideways to look</p>
+</div>
+
+<button id="prompt" type="button" hidden></button>
+<p id="seatedHint" aria-live="polite">Scroll to stand · click the painting to read more</p>
+
+<section id="entrance" aria-labelledby="enterTitle">
+  <div class="inner">
+    <p class="eyebrow">The collection of</p>
+    <h1 id="enterTitle">Butta BA</h1>
+    <p class="sub">A gallery of things I've designed and built</p>
+    <button id="enterBtn" type="button" disabled>Enter the gallery</button>
+    <div class="load"><i id="loadBar"></i></div>
+    <p class="note">Best with sound · Beethoven &amp; Bach</p>
+  </div>
+</section>
+
+<aside id="panel" aria-hidden="true" aria-labelledby="pTitle">
+  <button id="pClose" type="button">← Step back</button>
+  <p id="pKicker" class="kicker"></p>
+  <h2 id="pTitle" tabindex="-1"></h2>
+  <p id="pTagline" class="tagline"></p>
+  <figure id="pFigure"><img id="pImg" alt=""><figcaption id="pCaption"></figcaption></figure>
+  <div id="pThumbs"></div>
+  <div id="pBody"></div>
+  <ul id="pTags"></ul>
+  <div id="pLinks"></div>
+  <nav class="pnav">
+    <button id="pPrev" type="button">← Previous</button>
+    <button id="pNext" type="button">Next →</button>
+  </nav>
+</aside>
+
+<script src="vendor/three.min.js"></script>
+<script src="vendor/EffectComposer.js"></script>
+<script src="vendor/RenderPass.js"></script>
+<script src="vendor/ShaderPass.js"></script>
+<script src="vendor/CopyShader.js"></script>
+<script src="vendor/LuminosityHighPassShader.js"></script>
+<script src="vendor/UnrealBloomPass.js"></script>
+<script src="vendor/Reflector.js"></script>
+<script src="vendor/RoundedBoxGeometry.js"></script>
+<script src="vendor/BufferGeometryUtils.js"></script>
+<script src="vendor/RoomEnvironment.js"></script>
+<script src="js/projects.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/gallery.js"></script>
+</body>
+</html>
