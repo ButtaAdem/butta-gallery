@@ -30,7 +30,7 @@ const Q = (() => {
   const q = new URLSearchParams(location.search).get('q');
   const coarse = matchMedia('(pointer: coarse)').matches;
   const low = q ? q === 'low' : coarse || Math.min(screen.width, screen.height) < 700;
-  return { low, reflections: !low, shadows: !low, bloom: true, maxScale: low ? 1.0 : 1.5, startScale: low ? 0.85 : 1.0 };
+  return { low, reflections: !low, shadows: !low, bloom: true, maxScale: low ? 1.0 : 1.5, startScale: low ? 0.85 : 1.25 };
 })();
 
 let renderer, scene, camera, composer, bloom, grade, reflector, clock;
@@ -74,6 +74,7 @@ function makeMaterials() {
   M.gold = std({ color: 0xc89d52, metalness: 1, roughness: 0.36, bumpMap: tex('gilt_bump.jpg', 3, 3, false), bumpScale: 0.006, envMapIntensity: 2.2 });
   M.statue = statueMaterial();
   M.paint = std({ color: 0xf2ede3, roughness: 0.55, envMapIntensity: 0.4 });
+  M.paint.userData.noShadow = true;
   M.sky = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.7), map: tex('glass_frost.jpg', 6, 10), side: THREE.BackSide, fog: false });
   M.goldInlay = std({ color: 0xc9a050, metalness: 1, roughness: 0.25, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   M.goldSmooth = std({ color: 0xcfa45a, metalness: 1, roughness: 0.27, envMapIntensity: 2.2 });
@@ -86,6 +87,7 @@ function makeMaterials() {
   M.portoro = std({ map: tex('portoro.jpg', 2, 1), roughness: 0.18, envMapIntensity: 0.9 });
   M.portoroBlock = std({ map: tex('portoro.jpg', 0.6, 0.6), roughness: 0.18, envMapIntensity: 0.9 });
   M.plaster = std({ color: 0xe9dcc4, roughness: 0.85, envMapIntensity: 0.5 });
+  M.plaster.userData.noShadow = true;
   M.velvet = new THREE.MeshPhysicalMaterial({ color: 0x33060c, roughness: 0.95, sheen: new THREE.Color(0x6a2030), bumpMap: tex('velvet.jpg', 3, 3, false), bumpScale: 0.004, envMapIntensity: 0.25 });
   M.giltCarved = std({ color: 0xcaa257, metalness: 1, roughness: 0.34, map: tex('ornament_ao.jpg', 1, 1), bumpMap: tex('ornament.jpg', 1, 1, false), bumpScale: 0.0035, envMapIntensity: 2.3 });
   M.glass = std({ color: 0xffffff, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.16, envMapIntensity: 3, depthWrite: false });
@@ -313,7 +315,7 @@ function glowSpot() {
 const skies = [];
 function buildSkyVault(parent, r, len, springY, zc, halfW, cofferSize, phi) {
   const arc = Math.PI / 2 - phi, n = Math.max(1, Math.round(arc * r / cofferSize));
-  const vm = new THREE.MeshStandardMaterial({ map: tex('coffer.jpg', n, len / cofferSize), normalMap: tex('coffer_n.jpg', n, len / cofferSize, false),
+  const vm = new THREE.MeshStandardMaterial({ userData: { noShadow: true }, map: tex('coffer.jpg', n, len / cofferSize), normalMap: tex('coffer_n.jpg', n, len / cofferSize, false),
     normalScale: new THREE.Vector2(-1.2, 1.2), roughness: 0.8, side: THREE.BackSide, envMapIntensity: 0.3 });
   for (const t0 of [Math.PI / 2, Math.PI + phi]) {
     const v = add(parent, new THREE.CylinderGeometry(r, r, len, Math.ceil(40 * arc / Math.PI) + 2, 1, true, t0, arc), vm, 0, springY, zc);
@@ -1202,7 +1204,7 @@ function init(container, layout, onProgress) {
   scale = Math.min(devicePixelRatio || 1, Q.startScale);
   renderer.setPixelRatio(scale);
   renderer.shadowMap.enabled = Q.shadows;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;   // with shadow.radius this looks the same as PCFSoft at lower cost
   renderer.shadowMap.autoUpdate = false;
   renderer.setSize(innerWidth, innerHeight);
   renderer.physicallyCorrectLights = true;
@@ -1237,7 +1239,8 @@ function init(container, layout, onProgress) {
     const room = buildRoom(L, t); buildLights(L, room);
     mergeStatic(L.hallGroup); mergeStatic(L.roomGroup); mergeStatic(L.chandelier, false); mergeStatic(L.bench, false);
     instanceFlames();
-    for (const grp of [L.hallGroup, L.roomGroup]) grp.traverse(o => { if (o.isMesh && o.material.blending !== THREE.AdditiveBlending) o.receiveShadow = true; });
+    // ceilings, vaults and cornices never sit in a frame/statue/bench shadow: skip the shadow lookups there
+    for (const grp of [L.hallGroup, L.roomGroup]) grp.traverse(o => { if (o.isMesh && o.material.blending !== THREE.AdditiveBlending) o.receiveShadow = !o.material.userData.noShadow && o.position.y < 6.2; });
     renderer.shadowMap.needsUpdate = true;
     applyDaylight(true);
     prewarm();                                    // compile shaders and upload textures now, not on the first steps
@@ -1324,7 +1327,11 @@ function mergeStatic(root, skipPickables = true) {
     for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     g.clearGroups();
-    const key = o.material.uuid;
+    // group by material AND by bay along the hall, so the GPU can skip what's behind you and draw near things first
+    g.computeBoundingBox();
+    const bb = g.boundingBox, span = bb.max.z - bb.min.z;
+    const chunk = span > 8 ? 'long' : Math.floor((bb.min.z + bb.max.z) / 2 / 5.5);
+    const key = o.material.uuid + '|' + chunk;
     if (!groups.has(key)) groups.set(key, { mat: o.material, geos: [], order: o.renderOrder });
     groups.get(key).geos.push(g);
     victims.push(o);
@@ -1333,7 +1340,12 @@ function mergeStatic(root, skipPickables = true) {
   for (const { mat, geos, order } of groups.values()) {
     const merged = THREE.BufferGeometryUtils.mergeBufferGeometries(geos, false);
     if (!merged) continue;
-    const m = new THREE.Mesh(merged, mat); m.renderOrder = order;
+    // centre each chunk on its own origin so depth sorting (near first) and culling work
+    merged.computeBoundingBox();
+    const c = merged.boundingBox.getCenter(new THREE.Vector3());
+    merged.translate(-c.x, -c.y, -c.z);
+    merged.computeBoundingSphere();
+    const m = new THREE.Mesh(merged, mat); m.renderOrder = order; m.position.copy(c);
     // geometry is in world space: cancel the root's own transform
     m.applyMatrix4(new THREE.Matrix4().copy(root.matrixWorld).invert());
     root.add(m);
@@ -1414,19 +1426,31 @@ function adaptScale(dtMs, now) {
   if (stillFor < 0.4 && ftAvg < 30) return;       // never resize mid-walk unless it's really struggling
   const max = Math.min(devicePixelRatio || 1, Q.maxScale);
   let next = scale;
-  if (ftAvg > 21 && reflector && reflector.visible) { dropReflections(); lastScaleChange = now; ftN = 60; return; }
-  if (ftAvg > 21) next = Math.max(0.55, scale * 0.85);
-  else if (ftAvg < 13.5 && scale < max) next = Math.min(max, scale * 1.08);
+  // locked to 60 on fast screens: "holding 60" means headroom; otherwise aim for the display's own rate
+  const slow = hiRefresh ? 19.5 : 21, roomy = hiRefresh ? 17.4 : 13.5;
+  if (ftAvg > slow + 6 && reflector && reflector.visible && scale <= 0.8) { dropReflections(); lastScaleChange = now; ftN = 60; return; }
+  if (ftAvg > slow) next = Math.max(0.6, scale * 0.88);
+  else if (ftAvg < roomy && scale < max) next = Math.min(max, scale * 1.06);
   if (Math.abs(next - scale) > 0.02) { scale = next; lastScaleChange = now; resize(); }
 }
 
 // state: cam {x,y,z} px (engine space), yaw, pitch, roll (rad), focal px, head offsets px
 let lastT = 0, lastPose = null, stillFor = 0, skip = false;
+// Frame pacing. On 120 Hz screens (MacBook Pro, many gaming laptops) a heavy scene lands
+// somewhere between 60 and 120 fps with uneven frame times, which reads as judder. A locked,
+// perfectly even 60 looks smoother, so on fast displays we draw every second refresh.
+const rafGaps = []; let hiRefresh = null, tick = 0, lastDrawn = 0;
 function render(s) {
   if (!renderer) return;
   const t = clock.getElapsedTime();
   const dt = t - lastT; lastT = t;
-  adaptScale(dt * 1000, t);
+  if (hiRefresh === null) {
+    if (dt > 0 && dt < 0.1) rafGaps.push(dt);
+    if (rafGaps.length >= 90) { const m = rafGaps.slice().sort((a, b) => a - b)[45]; hiRefresh = m < 0.0125; }
+  }
+  if (hiRefresh && /[?&]fps=120/.test(location.search) === false && (++tick & 1)) return;
+  const drawGap = t - lastDrawn; lastDrawn = t;
+  adaptScale(drawGap * 1000, t);
   // Standing still: render at half rate (breathing and candle flicker don't need 60fps).
   const pose = [s.cam.x, s.cam.y, s.cam.z, s.yaw * 300, s.pitch * 300];
   const moved = !lastPose || pose.some((v, i) => Math.abs(v - lastPose[i]) > 0.25);
