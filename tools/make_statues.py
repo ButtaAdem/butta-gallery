@@ -4,9 +4,9 @@ Source: Statens Museum for Kunst (SMK), Copenhagen, open 3D scans, Public Domain
 
 Usage: python3 tools/make_statues.py <in.stl> <out.json> [target_triangles]
 
-Writes JSON {format:'STU2', b64:...}. The binary (little endian) is:
-  'STU2', nverts u32, ntris u32, min xyz f32, max xyz f32,
-  positions u16 xyz (quantised into the box), occlusion u8 per vertex,
+Writes JSON {format:'STU3', b64:...}. The binary (little endian) is:
+  'STU3', nverts u32, ntris u32, min xyz f32, max xyz f32,
+  positions u16 xyz (quantised into the box), occlusion u8 per vertex, thinness u8 per vertex,
   pad to 4 bytes, indices (u16 if nverts < 65536 else u32).
 Y is up, the base sits at y = min, the figure is centred on x/z.
 
@@ -69,6 +69,17 @@ def repair(p, f, rounds=4):
     return p, f[~bad], int(bad.sum())
 
 
+def thinness(p, f, height):
+    """Where the stone is thin: features that stand proud of a smoothed copy of the
+    surface (fingers, ears, nose, drapery lips). Light passes through these."""
+    n = vertex_normals(p, f)
+    t = np.zeros(len(p))
+    for iters, weight, scale in ((5, 0.5, 0.004), (30, 0.6, 0.02)):
+        d = np.einsum('ij,ij->i', p - smooth(p, f, iters), n) / (height * scale)
+        t += weight * np.clip(d, 0, 1.2)
+    return np.clip(t, 0, 1)
+
+
 def occlusion(p, f, height):
     n = vertex_normals(p, f)
     ao = np.ones(len(p))
@@ -92,15 +103,16 @@ def main(src, dst, target=90000):
     p2[:, 1] -= p2[:, 1].min()
     p2, f2, dropped = repair(p2, f2)
     ao = occlusion(p2, f2, np.ptp(p2[:, 1]))
+    th = thinness(p2, f2, np.ptp(p2[:, 1]))
     lo, hi = p2.min(0), p2.max(0)
     qp = np.round((p2 - lo) / (hi - lo) * 65535).astype('<u2')
-    head = b'STU2' + struct.pack('<II', len(p2), len(f2)) + np.array([*lo, *hi], '<f4').tobytes()
-    body = qp.tobytes() + (ao * 255).astype(np.uint8).tobytes()
+    head = b'STU3' + struct.pack('<II', len(p2), len(f2)) + np.array([*lo, *hi], '<f4').tobytes()
+    body = qp.tobytes() + (ao * 255).astype(np.uint8).tobytes() + (th * 255).astype(np.uint8).tobytes()
     body += b'\0' * ((-(len(head) + len(body))) % 4)
     idx = f2.astype('<u2' if len(p2) < 65536 else '<u4').tobytes()
     blob = head + body + idx
-    json.dump({'format': 'STU2', 'source': 'Statens Museum for Kunst (SMK), Public Domain Mark 1.0', 'b64': base64.b64encode(blob).decode()}, open(dst, 'w'))
-    print(f'{dst}: {len(faces)} -> {len(f2)} tris ({dropped} dropped), {len(p2)} verts, ao {ao.min():.2f}-{ao.mean():.2f}, {len(blob) / 1e6:.2f} MB')
+    json.dump({'format': 'STU3', 'source': 'Statens Museum for Kunst (SMK), Public Domain Mark 1.0', 'b64': base64.b64encode(blob).decode()}, open(dst, 'w'))
+    print(f'{dst}: {len(faces)} -> {len(f2)} tris ({dropped} dropped), {len(p2)} verts, ao {ao.min():.2f}-{ao.mean():.2f}, thin mean {th.mean():.2f} p95 {np.percentile(th,95):.2f}, {len(blob) / 1e6:.2f} MB')
 
 
 if __name__ == '__main__':

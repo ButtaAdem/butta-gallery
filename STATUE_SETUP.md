@@ -1,42 +1,73 @@
 # Butta BA gallery: statue setup (three.js r128)
+
 Live site: https://buttaadem.github.io/butta-gallery/
-Repo: https://github.com/ButtaAdem/butta-gallery
+Repo (public): https://github.com/ButtaAdem/butta-gallery
 Full source: https://raw.githubusercontent.com/ButtaAdem/butta-gallery/main/js/scene.js
-Screenshots: https://raw.githubusercontent.com/ButtaAdem/butta-gallery/main/docs/statue-minerva.png , https://raw.githubusercontent.com/ButtaAdem/butta-gallery/main/docs/statue-venus.png , https://raw.githubusercontent.com/ButtaAdem/butta-gallery/main/docs/hall.png
 
-Statues: SMK Copenhagen public-domain scans (Minerva Giustiniani, Hebe, Apollo Belvedere, Crouching Venus), decimated to 90k tris by tools/make_statues.py, which also repairs folded slivers and bakes occlusion. Renderer: physicallyCorrectLights, PCF soft shadows (updated only when lights move), 4x MSAA half-float target, UnrealBloom, custom ACES grade pass. Lights: hemisphere fill, 2 pooled painting spots, 1 shadowed statue spot that follows the visitor, 2 pooled candle point lights, sun DirectionalLight driven by the real sun position.
+Screenshots: https://raw.githubusercontent.com/ButtaAdem/butta-gallery/main/docs/statue-minerva.png , https://raw.githubusercontent.com/ButtaAdem/butta-gallery/main/docs/statue-apollo.png , https://raw.githubusercontent.com/ButtaAdem/butta-gallery/main/docs/statue-venus.png
 
-## Statue material: Carrara marble, triplanar veining, baked occlusion, diffuse light wrap
+Applied from review: tinted wrap + thin-area transmission (baked per-vertex thinness), roughness 0.30-0.72 from veining/patches/AO, triplanar micro-grain bump (distance-faded), 60% veining + warm/grey patches + AO yellowing + streaks, envMapIntensity 0.9 + clearcoat 0.15/0.25, statue spot ~45 deg to the side and higher with 2048 shadows and low normalBias, warm floor-bounce point light, bloom 0.38 / threshold 2.0, contact shadow decal at each base.
+
+## Statue material: Carrara marble, fake SSS (tinted wrap + thin-part transmission), variable roughness, grain, colour variation
 
 ```js
-/* Statuary marble: white Carrara with faint grey veining (mapped from three sides,
-   since scans carry no UVs), baked occlusion in the folds, a soft polish, and a
-   little light wrapping into the shadow side, the way real marble glows. */
 function statueMaterial() {
-  const m = new THREE.MeshPhysicalMaterial({ color: 0xece6db, roughness: 0.52, specularIntensity: 0.6, 
-    vertexColors: true, envMapIntensity: 0.55 });
-  const marble = tex('carrara.jpg', 1, 1, false);
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xede7dc, roughness: 0.45, vertexColors: true, envMapIntensity: 0.9,
+    clearcoat: 0.15, clearcoatRoughness: 0.25 });
+  m.extensions = { derivatives: true };
+  const marble = tex('carrara.jpg', 1, 1, false), grain = tex('velvet.jpg', 1, 1, false);
+  const tri = (t, s) => `(texture2D(${t}, (${s}).zy) * bw.x + texture2D(${t}, (${s}).xz) * bw.y + texture2D(${t}, (${s}).xy) * bw.z)`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tMarble = { value: marble };
+    sh.uniforms.tGrain = { value: grain };
     sh.vertexShader = 'varying vec3 vSP; varying vec3 vSN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSP = position; vSN = normal;');
-    sh.fragmentShader = 'uniform sampler2D tMarble; varying vec3 vSP; varying vec3 vSN;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform sampler2D tMarble; uniform sampler2D tGrain; varying vec3 vSP; varying vec3 vSN;\n' + sh.fragmentShader
+      // colour: veining (60%), broad warm/grey patches, yellowing in recesses, faint streaks from ledges
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 bw = pow(abs(vSN) + 1e-4, vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
         vec3 sp = vSP * 0.022;
-        vec3 mt = texture2D(tMarble, sp.zy).rgb * bw.x + texture2D(tMarble, sp.xz).rgb * bw.y + texture2D(tMarble, sp.xy).rgb * bw.z;
-        mt = pow(mt, vec3(2.2));
-        diffuseColor.rgb *= mix(vec3(1.0), mt / 0.86, 0.75);`)
+        vec3 mt = pow(${tri('tMarble', 'sp')}.rgb, vec3(2.2));
+        float mtLum = dot(mt, vec3(0.333));
+        float patchN = ${tri('tMarble', 'sp * 0.17 + 0.31')}.r;
+        float aoV = vColor.r;
+        diffuseColor.rgb *= mix(vec3(1.0), mt / 0.86, 0.6);
+        diffuseColor.rgb *= mix(vec3(0.94, 0.925, 0.9), vec3(1.025, 1.01, 0.975), smoothstep(0.55, 0.95, patchN));
+        diffuseColor.rgb *= mix(vec3(0.93, 0.89, 0.8), vec3(1.0), smoothstep(0.3, 0.92, aoV));
+        float streak = texture2D(tMarble, vec2((vSP.x + vSP.z) * 0.09, vSP.y * 0.006)).r;
+        diffuseColor.rgb *= 1.0 - 0.06 * smoothstep(0.75, 0.97, 1.0 - streak);`)
+      // the r channel is occlusion (applied above); g is thinness, not colour
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= aoV;')
+      // shine varies: veins and cloudy patches, rougher where dust sits in the cavities
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(0.36 + 0.14 * (1.0 - patchN) + 0.1 * (1.0 - mtLum) + 0.22 * (1.0 - aoV), 0.3, 0.72);`)
+      // fine stone grain: a subtle bump from a tiling noise, faded with distance so it never shimmers
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          float gh = ${tri('tGrain', 'vSP * 0.11')}.r * 0.6 + ${tri('tGrain', 'vSP * 0.37')}.r * 0.4;
+          vec3 gSx = dFdx(-vViewPosition), gSy = dFdy(-vViewPosition);
+          vec3 gR1 = cross(gSy, normal), gR2 = cross(normal, gSx);
+          float gDet = dot(gSx, gR1);
+          float grainAmt = 0.0022 * (1.0 - smoothstep(1.2, 4.0, length(vViewPosition)));
+          vec2 gDh = vec2(dFdx(gh), dFdy(gh)) * grainAmt;
+          normal = normalize(abs(gDet) * normal - sign(gDet) * (gDh.x * gR1 + gDh.y * gR2));
+        }`)
       .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
         'reflectedLight.directDiffuse += irradiance * BRDF_Diffuse_Lambert( material.diffuseColor );',
-        // light wraps softly into the shadow side (diffuse only; the highlight keeps the true angle)
-        'float wrapNL = saturate( ( dot( geometry.normal, directLight.direction ) + 0.3 ) / 1.3 );\n' +
-        '\treflectedLight.directDiffuse += wrapNL * directLight.color * BRDF_Diffuse_Lambert( material.diffuseColor );'));
+        // Fake subsurface scattering (diffuse only; the highlight keeps the true angle):
+        //  - light wraps past the terminator, which warms as it goes into shadow;
+        //  - thin parts (fingers, ears, drapery lips) glow when lit from behind or the side.
+        `float wrapNL = saturate( ( dot( geometry.normal, directLight.direction ) + 0.3 ) / 1.3 );
+        vec3 wrapTint = mix( vec3( 1.0 ), vec3( 1.0, 0.78, 0.65 ), smoothstep( 0.0, 0.4, 1.0 - wrapNL ) * step( 0.001, wrapNL ) );
+        reflectedLight.directDiffuse += wrapNL * wrapTint * directLight.color * BRDF_Diffuse_Lambert( material.diffuseColor );
+        vec3 sssH = normalize( directLight.direction + geometry.normal * 0.35 );
+        float sssT = pow( saturate( dot( geometry.viewDir, -sssH ) ), 3.0 ) * ( 0.15 + 0.85 * vColor.g );
+        reflectedLight.directDiffuse += sssT * 0.55 * vec3( 1.0, 0.72, 0.55 ) * directLight.color * BRDF_Diffuse_Lambert( material.diffuseColor );`));
   };
   return m;
 }
 ```
 
-## Statue loading and placement (museum scans, 90k triangles, baked occlusion in vertex colours)
+## Statue loading, placement and contact shadow
 
 ```js
 /* Statues: real museum scans (Statens Museum for Kunst, Copenhagen; Public Domain Mark),
@@ -52,7 +83,7 @@ function loadStatueGeo(file) {
     const bin = atob(j.b64), buf = new ArrayBuffer(bin.length), u8 = new Uint8Array(buf);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     const dv = new DataView(buf);
-    const v2 = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) === 'STU2';
+    const magic = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]), v2 = magic === 'STU2' || magic === 'STU3', v3 = magic === 'STU3';
     const nv = dv.getUint32(4, true), nt = dv.getUint32(8, true);
     const lo = [0, 1, 2].map(k => dv.getFloat32(12 + k * 4, true)), hi = [0, 1, 2].map(k => dv.getFloat32(24 + k * 4, true));
     const q = new Uint16Array(buf, 36, nv * 3);
@@ -63,10 +94,11 @@ function loadStatueGeo(file) {
     let off = 36 + nv * 6;
     if (v2) {
       // baked occlusion -> vertex colour (folds, curls and recesses darker)
-      const ao = new Uint8Array(buf, off, nv), col = new Float32Array(nv * 3);
-      for (let i = 0; i < nv; i++) { const a2 = Math.pow(ao[i] / 255, 1.35); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = a2; }
+      // vertex colour carries data, not colour: r = baked occlusion, g = thinness (for light through the stone)
+      const ao = new Uint8Array(buf, off, nv), th = v3 ? new Uint8Array(buf, off + nv, nv) : null, col = new Float32Array(nv * 3);
+      for (let i = 0; i < nv; i++) { col[i * 3] = Math.pow(ao[i] / 255, 1.35); col[i * 3 + 1] = th ? th[i] / 255 : 0; col[i * 3 + 2] = 1; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      off += nv; off += (4 - off % 4) % 4;
+      off += nv * (v3 ? 2 : 1); off += (4 - off % 4) % 4;
       g.setIndex(new THREE.BufferAttribute(nv < 65536 ? new Uint16Array(buf.slice(off, off + nt * 6)) : new Uint32Array(buf.slice(off, off + nt * 12)), 1));
     } else {
       g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf.slice(off, off + nt * 12)), 1));
@@ -91,12 +123,19 @@ function placeStatue(parent, spec, x, y, z, yaw) {
     m.castShadow = true; m.receiveShadow = true; m.userData.noMerge = true;
     parent.add(m);
     statuesPlaced.push({ x, y, z, h: spec.h, side: Math.sign(x) });
+    // tight dark contact shadow where the base meets the pedestal
+    g.computeBoundingBox();
+    const bb = g.boundingBox, fw = (bb.max.x - bb.min.x) * s, fd = (bb.max.z - bb.min.z) * s;
+    const cs = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), M.shadow.clone());
+    cs.material.opacity = 0.85; cs.material.polygonOffset = true; cs.material.polygonOffsetFactor = -4; cs.material.polygonOffsetUnits = -4;
+    cs.scale.set(Math.max(fw, fd) * 0.95, Math.max(fw, fd) * 0.95, 1); cs.rotation.x = -Math.PI / 2; cs.position.set(x, y + 0.003, z); cs.renderOrder = 3;
+    parent.add(cs);
     if (renderer) renderer.shadowMap.needsUpdate = true;
   }).catch(() => {});
 }
 ```
 
-## Lights, including the statue spotlight
+## Lights, including the side-angled statue spotlight and floor bounce
 
 ```js
 /* ── Lights ──
@@ -104,7 +143,7 @@ function placeStatue(parent, spec, x, y, z, yaw) {
    follow you to the nearest paintings, two candle lights on the nearest sconces,
    and the grand room's spotlight and chandelier. Shadows are rendered only when
    a light moves, not every frame. Sconce glows and the vault uplight are faked. */
-let spotPool = [], fillPool = [], finaleSpot, chandLight, hemi, statueSpot, statueFor = null;
+let spotPool = [], fillPool = [], finaleSpot, chandLight, hemi, statueSpot, statueBounce, statueFor = null;
 function shadowed(light, size) {
   if (!Q.shadows) return;
   light.castShadow = true;
@@ -127,8 +166,9 @@ function buildLights(L, room) {
   shadowed(finaleSpot, 1024);
   scene.add(finaleSpot, finaleSpot.target);
   sunLight = new THREE.DirectionalLight(0xffffff, 0); scene.add(sunLight, sunLight.target);
-  statueSpot = new THREE.SpotLight(0xffe6c8, 62, 13, 0.3, 0.8, 2); shadowed(statueSpot, 1024);
-  statueSpot.shadow.bias = -0.0006; statueSpot.shadow.normalBias = 0.045; scene.add(statueSpot, statueSpot.target);
+  statueSpot = new THREE.SpotLight(0xffe6c8, 85, 14, 0.3, 0.8, 2); shadowed(statueSpot, 2048);
+  statueSpot.shadow.bias = -0.0004; statueSpot.shadow.normalBias = 0.02; statueSpot.shadow.radius = 2; scene.add(statueSpot, statueSpot.target);
+  statueBounce = new THREE.PointLight(0xffc89a, 3.2, 3.5, 2); scene.add(statueBounce);   // warm light bounced up from the floor
   chandLight = new THREE.PointLight(0xffc584, 75, 18, 2);
   chandLight.position.copy(L.chandelier.position).add(new THREE.Vector3(0, -0.3, 0));
   scene.add(chandLight);
@@ -157,7 +197,10 @@ function updateLights(L, camZ) {
     const sp = statuesPlaced.reduce((a, b) => Math.abs(b.z - camZ) < Math.abs(a.z - camZ) ? b : a);
     if (sp !== statueFor) {
       statueFor = sp;
-      statueSpot.position.set(sp.x * 0.15, Math.max(5.6, sp.y + sp.h + 3.2), sp.z + 1.4);
+      // from high and ~45° off to the side, so the carving reads in raking light
+      const fx = -sp.side || 1;                           // the statue faces this way across the room
+      statueSpot.position.set(sp.x + fx * 2.0, Math.max(6.0, sp.y + sp.h + 3.6), sp.z + 2.0);
+      statueBounce.position.set(sp.x + fx * 0.9, sp.y - 0.35, sp.z);
       statueSpot.target.position.set(sp.x, sp.y + sp.h * 0.55, sp.z); statueSpot.target.updateMatrixWorld();
       renderer.shadowMap.needsUpdate = true;
     }
@@ -235,7 +278,7 @@ function init(container, layout, onProgress) {
   else rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, rtOpts);
   composer = new THREE.EffectComposer(renderer, rt);
   composer.addPass(new THREE.RenderPass(scene, camera));
-  bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.65, 0.6, 1.6);
+  bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.55, 2.0);
   composer.addPass(bloom);
   grade = new THREE.ShaderPass(GradeShader);
   composer.addPass(grade);
@@ -244,7 +287,7 @@ function init(container, layout, onProgress) {
 }
 ```
 
-## Colour grade (tone mapping, warm grade, vignette, grain)
+## Colour grade
 
 ```js
 const GradeShader = {
