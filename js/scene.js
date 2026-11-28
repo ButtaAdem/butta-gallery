@@ -406,7 +406,8 @@ function placeStatue(parent, spec, x, y, z, yaw) {
     cs.material.opacity = 0.85; cs.material.polygonOffset = true; cs.material.polygonOffsetFactor = -4; cs.material.polygonOffsetUnits = -4;
     cs.scale.set(Math.max(fw, fd) * 0.95, Math.max(fw, fd) * 0.95, 1); cs.rotation.x = -Math.PI / 2; cs.position.set(x, y + 0.003, z); cs.renderOrder = 3;
     parent.add(cs);
-    if (renderer) renderer.shadowMap.needsUpdate = true;
+    requestShadow();
+    prewarm();
   }).catch(() => {});
 }
 
@@ -418,6 +419,7 @@ function statueMaterial() {
     clearcoat: 0.15, clearcoatRoughness: 0.25 });
   m.extensions = { derivatives: true };
   const marble = tex('carrara.jpg', 1, 1, false), grain = tex('velvet.jpg', 1, 1, false);
+  m.userData.tex = [marble, grain];
   const tri = (t, s) => `(texture2D(${t}, (${s}).zy) * bw.x + texture2D(${t}, (${s}).xz) * bw.y + texture2D(${t}, (${s}).xy) * bw.z)`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tMarble = { value: marble };
@@ -526,6 +528,7 @@ function buildHall(L) {
 function buildFloor(parent, w, len, x, zc) {
   const fm = new THREE.MeshStandardMaterial({ map: tex('floor_marble.jpg', w / 2.4, len / 2.4), roughness: 0.14, envMapIntensity: 0.6 });
   if (Q.reflections) { fm.transparent = true; fm.opacity = 0.8; }
+  floorMats.push(fm);
   const f = add(parent, new THREE.PlaneGeometry(w, len), fm, x, 0, zc);
   f.rotation.x = -Math.PI / 2; f.renderOrder = 1;
   // Black-and-gold border band along the walls.
@@ -868,9 +871,9 @@ function hangPainting(st, texture) {
   st.w = (w + 2 * F) * PX; st.h = (h + 2 * F) * PX;
   st.frame = g;
   mergeStatic(g, false);
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  g.traverse(o => { if (o.isMesh) { o.castShadow = o.material === M.giltCarved; o.receiveShadow = true; } });   // the frame casts; the picture-light hood doesn't
   addProxy(g, w + 2 * F, h + 2 * F, 0.1, st);
-  if (renderer) renderer.shadowMap.needsUpdate = true;
+  if (renderer) requestShadow();
 }
 
 /* ── Lights ──
@@ -878,6 +881,8 @@ function hangPainting(st, texture) {
    follow you to the nearest paintings, two candle lights on the nearest sconces,
    and the grand room's spotlight and chandelier. Shadows are rendered only when
    a light moves, not every frame. Sconce glows and the vault uplight are faked. */
+let shadowDirty = 0;   // time a shadow refresh was requested (0 = none)
+function requestShadow() { if (!shadowDirty) shadowDirty = performance.now(); }
 let spotPool = [], fillPool = [], finaleSpot, chandLight, hemi, statueSpot, statueBounce, statueFor = null;
 function shadowed(light, size) {
   if (!Q.shadows) return;
@@ -888,13 +893,12 @@ function shadowed(light, size) {
   light.shadow.radius = 3;
 }
 function buildLights(L, room) {
-  hemi = new THREE.HemisphereLight(0xffdcb4, 0x1a0f08, 0.12); scene.add(hemi);
+  hemi = new THREE.HemisphereLight(0xfff0dc, 0x4a2e1a, 0.2); scene.add(hemi);
   for (let i = 0; i < 2; i++) {
-    const s = new THREE.SpotLight(0xffd29a, 260, 15, 0.34, 0.95, 2);
+    const s = new THREE.SpotLight(0xffe7cc, 110, 16, 0.29, 0.55, 1);
     shadowed(s, 1024);
     scene.add(s); scene.add(s.target); spotPool.push(s);
   }
-  for (let i = 0; i < 2; i++) { const p = new THREE.PointLight(0xffa858, 7, 8, 2); scene.add(p); fillPool.push(p); }
   finaleSpot = new THREE.SpotLight(0xffd6a4, 300, 22, 0.3, 0.85, 2);
   finaleSpot.position.set(0, room.springY + 0.5, room.z1 + 9);
   finaleSpot.target.position.set(0, A.finaleArt.cy, room.z1);
@@ -920,12 +924,12 @@ function updateLights(L, camZ) {
     if (spotFor[i] !== st) {
       spotFor[i] = st;
       const z = -st.pos / PX, y = A.eye + st.artYm;
-      s.position.set(st.side * 0.3, A.wallH + A.corniceH + A.vaultR - 0.45, z + 0.5);   // from the spine
-      s.target.position.set(st.side * half, y - 0.1, z);
+      s.position.set(-st.side * 0.7, A.wallH + A.corniceH + A.vaultR - 0.6, z + 0.5);   // from the far side of the spine, so it lands frontally
+      s.target.position.set(st.side * half, y - 0.3, z);
       s.target.updateMatrixWorld();
-      renderer.shadowMap.needsUpdate = true;
+      requestShadow();
     }
-    s.intensity = 260 * (st === hoverSt ? 1.3 : 1);
+    s.intensity = 110 * (st === hoverSt ? 1.25 : 1);
   });
   // one spotlight follows you to the nearest statue: light from high and in front, so the folds cast shadows
   if (statueSpot && statuesPlaced.length) {
@@ -937,7 +941,7 @@ function updateLights(L, camZ) {
       statueSpot.position.set(sp.x + fx * 2.0, Math.max(6.0, sp.y + sp.h + 3.6), sp.z + 2.0);
       statueBounce.position.set(sp.x + fx * 0.9, sp.y - 0.35, sp.z);
       statueSpot.target.position.set(sp.x, sp.y + sp.h * 0.55, sp.z); statueSpot.target.updateMatrixWorld();
-      renderer.shadowMap.needsUpdate = true;
+      requestShadow();
     }
   }
   const sc = L.sconces.slice().sort((p, q) => Math.abs(p.z - camZ) - Math.abs(q.z - camZ));
@@ -1140,7 +1144,7 @@ function applyDaylight(force) {
   sunLight.position.copy(st.dir).multiplyScalar(40); sunLight.target.position.set(0, 0, 0);
   beamMat.uniforms.color.value.copy(_c); beamMat.uniforms.strength.value = st.beams * st.sunI * 0.13;
   patchMat.color.copy(_c).multiplyScalar(st.sunI * 0.32);
-  hemi.intensity = 0.12 + st.fill * 0.55;
+  hemi.intensity = 0.2 + st.fill * 0.55;
   hemi.color.setRGB(0.6 + st.sky[0] * 0.2, 0.55 + st.sky[1] * 0.2, 0.5 + st.sky[2] * 0.22);
   const candle = 0.45 + 0.55 * st.night;
   M.glow.color.setRGB(0.55 * candle, 0.32 * candle, 0.14 * candle);
@@ -1177,7 +1181,7 @@ const GradeShader = {
       col = pow(col, vec3(1.0 / 2.2));
       // warm, slightly golden grade; deeper, richer shadows
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, col * vec3(1.05, 1.0, 0.9), 0.7);
+      col = mix(col, col * vec3(1.04, 1.0, 0.93), 0.45);
       col = mix(vec3(l), col, 1.08);
       col = col * col * (3.0 - 2.0 * col) * 0.25 + col * 0.75;
       float v = smoothstep(0.85, 0.2, length(d * vec2(1.0, 0.9)));
@@ -1236,7 +1240,7 @@ function init(container, layout, onProgress) {
     for (const grp of [L.hallGroup, L.roomGroup]) grp.traverse(o => { if (o.isMesh && o.material.blending !== THREE.AdditiveBlending) o.receiveShadow = true; });
     renderer.shadowMap.needsUpdate = true;
     applyDaylight(true);
-    renderer.compile(scene, camera);              // compile shaders now, not on the first steps
+    prewarm();                                    // compile shaders and upload textures now, not on the first steps
     ready = true;
   });
 
@@ -1265,6 +1269,23 @@ function init(container, layout, onProgress) {
   addEventListener('resize', resize);
 }
 let ready = false;
+
+// Compile every shader and upload every texture up front (again when a statue arrives),
+// so nothing freezes the first time it comes into view.
+let prewarmTimer = 0;
+function prewarm() {
+  clearTimeout(prewarmTimer);
+  prewarmTimer = setTimeout(() => {
+    if (!renderer) return;
+    scene.traverse(o => {
+      const mats = o.material ? [].concat(o.material) : [];
+      for (const m of mats) for (const k of ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'alphaMap'])
+        if (m[k] && m[k].image && !m[k].__warm) { renderer.initTexture(m[k]); m[k].__warm = true; }
+    });
+    if (M.statue && M.statue.userData.tex) for (const t of M.statue.userData.tex) if (t.image) renderer.initTexture(t);
+    renderer.compile(scene, camera);
+  }, 60);
+}
 
 // Reflection environment: a dim warm room with a few candle-coloured light cards,
 // so gilt and polished stone catch warm highlights without flooding everything with light.
@@ -1376,6 +1397,13 @@ function resize() {
   if (reflector) reflector.getRenderTarget().setSize(Math.floor(innerWidth * 0.4 * Math.min(1, dpr)), Math.floor(innerHeight * 0.4 * Math.min(1, dpr)));
 }
 
+// Slow machine: switch the mirror floor off (it redraws the whole room) and make the floor opaque polished stone.
+const floorMats = [];
+function dropReflections() {
+  reflector.visible = false;
+  for (const m of floorMats) { m.transparent = false; m.opacity = 1; m.envMapIntensity = Math.max(m.envMapIntensity, 0.9); m.needsUpdate = true; }
+}
+
 /* Dynamic resolution: watch the real frame time and trade sharpness for smoothness.
    Aims for ~60fps; drops resolution quickly when slow, raises it slowly when there's headroom. */
 let ftAvg = 16, ftN = 0, lastScaleChange = 0;
@@ -1386,6 +1414,7 @@ function adaptScale(dtMs, now) {
   if (stillFor < 0.4 && ftAvg < 30) return;       // never resize mid-walk unless it's really struggling
   const max = Math.min(devicePixelRatio || 1, Q.maxScale);
   let next = scale;
+  if (ftAvg > 21 && reflector && reflector.visible) { dropReflections(); lastScaleChange = now; ftN = 60; return; }
   if (ftAvg > 21) next = Math.max(0.55, scale * 0.85);
   else if (ftAvg < 13.5 && scale < max) next = Math.min(max, scale * 1.08);
   if (Math.abs(next - scale) > 0.02) { scale = next; lastScaleChange = now; resize(); }
@@ -1410,6 +1439,8 @@ function render(s) {
   camera.rotation.set(s.pitch, -s.yaw, -s.roll);
   camera.translateX(s.headX / PX);
   if (window.__cam) { const c = window.__cam; camera.position.set(c.x, c.y, c.z); camera.rotation.set(c.pitch, c.yaw, 0); } // debug only
+  // Shadow maps re-render all at once; do it when you've (nearly) stopped, never mid-stride.
+  if (shadowDirty && (stillFor > 0.12 || performance.now() - shadowDirty > 1600)) { renderer.shadowMap.needsUpdate = true; shadowDirty = 0; }
   if (ready) { updateLights(L, camera.position.z); if (t - dayTimer > 30) { dayTimer = t; applyDaylight(false); } beamMat.uniforms.time.value = t; }
   flickerFlames(t);
   if (chandLight) chandLight.intensity = 60 * (1 + Math.sin(t * 7.1) * 0.025 + Math.sin(t * 13.7) * 0.02);
