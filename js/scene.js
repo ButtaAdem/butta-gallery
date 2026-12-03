@@ -848,15 +848,19 @@ function buildRoom(L, finaleTex) {
 }
 
 /* ── Paintings in the hall ── */
+const liveArts = [];   // animated paintings, ticked every frame
 function hangPainting(st, texture) {
   const half = A.hallW / 2;
   const img = texture.image;
-  const ratio = img ? img.width / img.height : 4 / 3;
+  const live = st.p.live && window.GalleryLiveArt ? GalleryLiveArt.create(st.p.live, { brightness: 0.82 }) : null;
+  const ratio = live ? live.aspect : img ? img.width / img.height : 4 / 3;
   const maxW = 2.6, maxH = 1.95;
   const w = Math.min(maxW, maxH * ratio), h = w / ratio, F = 0.2;
   const g = new THREE.Group();
   g.add(buildFrame(w, h, F));
-  const cv = canvasMesh(texture, w, h); cv.position.z = F * 0.06; g.add(cv);
+  const cv = live ? new THREE.Mesh(new THREE.PlaneGeometry(w, h), live.material) : canvasMesh(texture, w, h);
+  cv.position.z = F * 0.06; g.add(cv);
+  if (live) { liveArts.push(live); cv.userData.noMerge = true; }
   // brass picture light: wall plate, swan-neck arm, half-round hood
   const ly = h / 2 + F + 0.2, lw = w * 0.55;
   add(g, new THREE.RoundedBoxGeometry(0.09, 0.14, 0.02, 2, 0.008), M.brass, 0, h / 2 + F + 0.04, 0.01);
@@ -1467,6 +1471,7 @@ function render(s) {
   if (shadowDirty && (stillFor > 0.12 || performance.now() - shadowDirty > 1600)) { renderer.shadowMap.needsUpdate = true; shadowDirty = 0; }
   if (ready) { updateLights(L, camera.position.z); if (t - dayTimer > 30) { dayTimer = t; applyDaylight(false); } beamMat.uniforms.time.value = t; }
   flickerFlames(t);
+  for (const a of liveArts) a.update(t);
   if (chandLight) chandLight.intensity = 60 * (1 + Math.sin(t * 7.1) * 0.025 + Math.sin(t * 13.7) * 0.02);
   grade.uniforms.time.value = t;
   grade.uniforms.fade.value = s.fade == null ? 1 : s.fade;

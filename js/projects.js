@@ -21,10 +21,12 @@
  *              [{ src: 'art/x.jpg', caption: 'What this shows' }]
  *    links     [{ label: 'Visit site', url: 'https://...' }]
  *    side      'left' or 'right' to force a wall (otherwise alternates)
+ *    live      name of an animated painting from js/liveart.js to hang instead of the cover
  */
 window.GALLERY_PROJECTS = [
   {
     id: 'planu',
+    live: 'alpine',            // the frame shows the living painting "Alpine Year" (js/liveart.js)
     title: 'PlanU',
     tagline: 'A student planner for courses, grades and upcoming work.',
     cover: 'art/planu.jpg',
