@@ -63,6 +63,12 @@ light follow it. Sunsets shift with the seasons. No location permission is asked
 - `tools/make_textures.py`: regenerates everything in `tex/` (`python3 tools/make_textures.py`)
 - `vendor/`: three.js r128 (MIT, see `THREE-LICENSE.txt`)
 
+## Wallpaper and lamps
+- The paper under each hall painting is cut from a photo of real vintage wallpaper: `python3 tools/make_wallpaper.py <photo> tex/wallpaper.jpg`
+  crops the clean strip, flattens the lighting, and mirrors it into a seamless repeat (needs `opencv-contrib-python-headless`).
+  Which panels use it, and the size of one repeat, is the `WALL` table in `js/scene.js` (the grand room stays crimson damask).
+- Wall lamps (`buildSconce` in `js/scene.js`): cast-brass backplate, etched frosted-glass tulip shade, warm glow.
+
 ## Statues
 Real 3D scans from Statens Museum for Kunst (SMK), Copenhagen, released under the
 Public Domain Mark 1.0: Minerva Giustiniani (KAS255), Hebe (KAS2918), Apollo Belvedere

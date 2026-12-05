@@ -73,13 +73,16 @@ function makeMaterials() {
   const std = (o) => new THREE.MeshStandardMaterial(o);
   M.gold = std({ color: 0xc89d52, metalness: 1, roughness: 0.36, bumpMap: tex('gilt_bump.jpg', 3, 3, false), bumpScale: 0.006, envMapIntensity: 2.2 });
   M.statue = statueMaterial();
+  M.etched = new THREE.MeshStandardMaterial({ map: etchedGlass(), emissiveMap: etchedGlass(), emissive: 0xffffff, emissiveIntensity: 1.3, color: 0x8a7258, roughness: 0.42, metalness: 0, side: THREE.DoubleSide });
+  M.patina = std({ color: 0x8a6428, metalness: 1, roughness: 0.5, envMapIntensity: 1.4 });
+  M.bulb = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.5, 1.4) });
   M.paint = std({ color: 0xf2ede3, roughness: 0.55, envMapIntensity: 0.4 });
   M.paint.userData.noShadow = true;
   M.sky = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.7), map: tex('glass_frost.jpg', 6, 10), side: THREE.BackSide, fog: false });
   M.goldInlay = std({ color: 0xc9a050, metalness: 1, roughness: 0.25, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   M.goldSmooth = std({ color: 0xcfa45a, metalness: 1, roughness: 0.27, envMapIntensity: 2.2 });
   M.flute = std({ color: 0xc4bdb2, roughness: 0.5, envMapIntensity: 0.3 });
-  M.glow = new THREE.MeshBasicMaterial({ map: glowSpot(), color: new THREE.Color(0.55, 0.32, 0.14), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+  M.glow = new THREE.MeshBasicMaterial({ map: glowSpot(), color: new THREE.Color(0.3, 0.17, 0.075), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
   M.brass = std({ color: 0xb08a4a, metalness: 1, roughness: 0.35, envMapIntensity: 2 });
   M.bronzeDark = std({ color: 0x2a2219, metalness: 0.8, roughness: 0.5 });
   M.carrara = std({ map: tex('carrara.jpg', 1, 1), roughness: 0.28, envMapIntensity: 0.5 });
@@ -108,6 +111,16 @@ function makeMaterials() {
 const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
+// What the fabric/paper panels are made of. 'hall' is the paper under each painting, cut from a
+// photograph of real vintage wallpaper (tools/make_wallpaper.py); 'room' is the crimson damask in
+// the grand room. Swap the file and the size of one repeat (metres) to change either.
+const WALL = { hall: { file: 'wallpaper.jpg', rw: 1.8, rh: 1.35 }, room: { file: 'damask.jpg', rw: 0.62, rh: 0.93 } };
+function panelMat(kind, w, h, env = 0.2) {
+  const k = WALL[kind], t = tex(k.file, w / k.rw, h / k.rh);
+  const m = new THREE.MeshStandardMaterial({ map: t, roughness: kind === 'hall' ? 0.86 : 0.62, envMapIntensity: env });
+  if (kind === 'hall') { m.bumpMap = tex(k.file, w / k.rw, h / k.rh, false); m.bumpScale = 0.0016; }   // printed ink raised a hair, like flock paper
+  return m;
+}
 function wallMat(len, h) { return new THREE.MeshStandardMaterial({ map: tex('wall_marble.jpg', len / 2.0, h / 2.0), roughness: 0.38, envMapIntensity: 0.6 }); }
 
 // A rectangular ring (picture-frame moulding) as an extruded, bevelled shape.
@@ -247,38 +260,91 @@ function shadowDecal(parent, w, d, x, z, opacity = 0.55) {
   parent.add(m); return m;
 }
 
-// Candle sconce: gilt cartouche back plate, scrolled arm, drip pan, a wax candle
-// with drips, and a glass hurricane shade around the flame.
-function buildSconce() {
-  const g = new THREE.Group();
-  const bp = new THREE.Shape();
-  bp.moveTo(0, -0.2); bp.quadraticCurveTo(0.07, -0.16, 0.06, -0.05); bp.quadraticCurveTo(0.09, 0.08, 0.04, 0.18);
-  bp.quadraticCurveTo(0, 0.26, -0.04, 0.18); bp.quadraticCurveTo(-0.09, 0.08, -0.06, -0.05); bp.quadraticCurveTo(-0.07, -0.16, 0, -0.2);
-  add(g, new THREE.ExtrudeGeometry(bp, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 3, curveSegments: 14 }), M.goldSmooth);
-  add(g, new THREE.SphereGeometry(0.028, 14, 10), M.goldSmooth, 0, -0.05, 0.035);
-  const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(0, -0.05, 0.03), new THREE.Vector3(0, -0.2, 0.2), new THREE.Vector3(0, -0.03, 0.27), new THREE.Vector3(0, 0.035, 0.26));
-  add(g, new THREE.TubeGeometry(curve, 20, 0.012, 8), M.goldSmooth);
-  add(g, new THREE.SphereGeometry(0.02, 10, 8), M.goldSmooth, 0, -0.13, 0.12);
-  // drip pan and cup
-  add(g, new THREE.CylinderGeometry(0.06, 0.035, 0.018, 24), M.goldSmooth, 0, 0.04, 0.26);
-  add(g, new THREE.CylinderGeometry(0.024, 0.03, 0.04, 16), M.goldSmooth, 0, 0.065, 0.26);
-  // candle with drips
-  add(g, new THREE.CylinderGeometry(0.0155, 0.0165, 0.15, 14), M.wax, 0, 0.16, 0.26);
-  for (const [a, l] of [[0.4, 0.04], [2.2, 0.07], [4.1, 0.03]]) {
-    const d = add(g, new THREE.CapsuleGeometryCompat(0.004, l), M.wax, Math.cos(a) * 0.0155, 0.235 - l / 2, 0.26 + Math.sin(a) * 0.0155);
+/* Wall lamp in the style of a Victorian cast-brass sconce: an ornate cartouche backplate with a
+   stepped relief and a domed boss, a swan-neck arm into a brass cup, and a scalloped tulip shade of
+   frosted glass, etched with a pattern, glowing warm from the bulb inside. The glass hides the bulb,
+   so there is no hot point to flare or fringe. Built facing +z with its back on the wall. */
+let etchedTex = null;
+function etchedGlass() {
+  if (etchedTex) return etchedTex;
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  // along the shade (canvas bottom = neck): dim at the neck, brightest where the bulb sits, soft at the rim
+  const gr = g.createLinearGradient(0, H, 0, 0);
+  gr.addColorStop(0, '#8a5f3c'); gr.addColorStop(0.2, '#e0a878'); gr.addColorStop(0.42, '#ffe2b4');
+  gr.addColorStop(0.68, '#ffd6a0'); gr.addColorStop(1, '#f0bf86');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  // frosting: fine grain
+  for (let i = 0; i < 5200; i++) { g.fillStyle = `rgba(${200 + Math.random() * 55 | 0},${170 + Math.random() * 50 | 0},${130 + Math.random() * 50 | 0},${Math.random() * 0.16})`; g.fillRect(Math.random() * W, Math.random() * H, 1.6, 1.6); }
+  // etched pattern, ten panels round: a fan of leaves, a stem and a scalloped band near the rim
+  const N = 10, pw = W / N;
+  g.lineCap = 'round';
+  for (let i = 0; i < N; i++) {
+    const cx = (i + 0.5) * pw;
+    g.strokeStyle = 'rgba(120,78,44,0.36)'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(cx, H * 0.86); g.lineTo(cx, H * 0.36); g.stroke();
+    for (let k = -3; k <= 3; k++) {
+      const a = k * 0.27, len = H * (0.28 - Math.abs(k) * 0.02);
+      const ex = cx + Math.sin(a) * len, ey = H * 0.5 - Math.cos(a) * len * 0.9;
+      g.beginPath(); g.moveTo(cx, H * 0.5); g.quadraticCurveTo(cx + Math.sin(a) * len * 0.35 + 6 * k, H * 0.5 - len * 0.55, ex, ey); g.stroke();
+      g.beginPath(); g.ellipse(ex, ey + 2, 3.2, 8, a, 0, Math.PI * 2); g.stroke();
+    }
+    g.beginPath(); g.arc(cx, H * 0.16, pw * 0.36, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();      // scallops
+    g.strokeStyle = 'rgba(255,252,240,0.5)'; g.lineWidth = 1;
+    g.beginPath(); g.arc(cx, H * 0.16 + 2, pw * 0.36, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
   }
-  const fl = add(g, new THREE.SphereGeometry(0.014, 10, 8), M.flame, 0, 0.255, 0.26);
-  fl.scale.set(1, 2.0, 1); fl.userData.flicker = Math.random() * 10; flames.push(fl);
-  // glass hurricane shade
-  const sh = [[0.03, 0.08], [0.05, 0.11], [0.058, 0.17], [0.05, 0.25], [0.04, 0.3]].map(([r, y]) => new THREE.Vector2(r, y));
-  const glass = add(g, new THREE.LatheGeometry(sh, 24), M.glass, 0, 0, 0.26); glass.renderOrder = 6;
-  return g;
+  etchedTex = new THREE.CanvasTexture(c);
+  etchedTex.encoding = THREE.sRGBEncoding; etchedTex.wrapS = THREE.RepeatWrapping; etchedTex.anisotropy = maxAniso;
+  return etchedTex;
 }
-// r128 has no CapsuleGeometry: a thin cylinder with a rounded end is enough for a wax drip.
-THREE.CapsuleGeometryCompat = function (r, l) {
-  const g = new THREE.LatheGeometry([[0, -l / 2 - r], [r * 0.9, -l / 2 - r * 0.4], [r, -l / 2], [r * 0.8, l / 2], [0, l / 2]].map(([x, y]) => new THREE.Vector2(x, y)), 8);
-  return g;
-};
+function sconceGeos() {
+  if (sconceGeos.cache) return sconceGeos.cache;
+  const sm = (v, a, b) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // backplate outline: one side through scroll lobes and a waist, mirrored
+  const right = [[0.0, 0.245], [0.028, 0.232], [0.05, 0.205], [0.072, 0.17], [0.088, 0.148], [0.074, 0.126], [0.052, 0.108], [0.058, 0.088],
+    [0.088, 0.062], [0.101, 0.02], [0.097, -0.03], [0.078, -0.07], [0.093, -0.1], [0.103, -0.138], [0.088, -0.168], [0.058, -0.182],
+    [0.042, -0.212], [0.022, -0.242], [0.0, -0.262]].map(([x, y]) => new THREE.Vector2(x, y));
+  const spl = new THREE.SplineCurve(right).getPoints(90);
+  const outline = spl.concat(spl.slice(1, -1).reverse().map(p => new THREE.Vector2(-p.x, p.y)));
+  const plate = (k) => new THREE.Shape(outline.map(p => new THREE.Vector2(p.x * k * 1.14, p.y * k)));
+  const g = {};
+  g.plate = new THREE.ExtrudeGeometry(plate(1), { depth: 0.016, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 3, curveSegments: 1 });
+  g.inlay = new THREE.ExtrudeGeometry(plate(0.88), { depth: 0.005, bevelEnabled: false, curveSegments: 1 });
+  g.inner = new THREE.ExtrudeGeometry(plate(0.7), { depth: 0.006, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 2, curveSegments: 1 });
+  g.boss = new THREE.SphereGeometry(1, 28, 18);
+  g.ring = new THREE.TorusGeometry(0.075, 0.0065, 8, 44);
+  g.arm = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(new THREE.Vector3(0, -0.03, 0.04), new THREE.Vector3(0, -0.13, 0.085), new THREE.Vector3(0, -0.14, 0.18), new THREE.Vector3(0, -0.04, 0.215)), 28, 0.011, 10);
+  g.knop = new THREE.SphereGeometry(0.02, 14, 10);
+  g.cup = new THREE.LatheGeometry([[0, 0], [0.02, 0], [0.025, 0.008], [0.019, 0.02], [0.029, 0.032], [0.044, 0.04], [0.052, 0.048], [0.044, 0.053], [0, 0.053]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+  // the tulip shade with a scalloped lip: ten notches, matching the ten etched panels
+  const sh = new THREE.LatheGeometry([[0.027, 0.0], [0.034, 0.014], [0.049, 0.038], [0.064, 0.07], [0.071, 0.105], [0.07, 0.138], [0.068, 0.165], [0.074, 0.19], [0.088, 0.212], [0.098, 0.228]].map(([r, y]) => new THREE.Vector2(r, y)), 50, 0, Math.PI * 2);
+  const P = sh.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), r = Math.hypot(x, z), th = Math.atan2(z, x), t = sm(y, 0.175, 0.228);
+    const sc = Math.cos(th * 10), k = 1 + 0.06 * t * sc;
+    P.setXYZ(i, x * k, y - 0.014 * t * (0.5 - 0.5 * sc), z * k);
+  }
+  sh.computeVertexNormals();
+  g.shade = sh;
+  g.bulb = new THREE.SphereGeometry(0.022, 12, 10);
+  g.drop = new THREE.ConeGeometry(0.014, 0.05, 10);
+  return (sconceGeos.cache = g);
+}
+function buildSconce() {
+  const G = sconceGeos(), grp = new THREE.Group();
+  add(grp, G.plate, M.goldSmooth);
+  add(grp, G.inlay, M.patina, 0, 0, 0.0245);                      // aged-brass recess round the relief: reads as cast detail
+  add(grp, G.inner, M.goldSmooth, 0, 0, 0.0295);
+  const boss = add(grp, G.boss, M.goldSmooth, 0, -0.01, 0.036); boss.scale.set(0.058, 0.082, 0.026);
+  const ring = add(grp, G.ring, M.goldSmooth, 0, -0.01, 0.04); ring.scale.set(1, 1.3, 1);
+  add(grp, G.drop, M.goldSmooth, 0, -0.272, 0.022).rotation.x = Math.PI;
+  add(grp, G.arm, M.goldSmooth);
+  add(grp, G.knop, M.goldSmooth, 0, -0.092, 0.127);
+  add(grp, G.cup, M.goldSmooth, 0, -0.034, 0.215);
+  const shade = add(grp, G.shade, M.etched, 0, 0.016, 0.215);
+  add(grp, G.bulb, M.bulb, 0, 0.1, 0.215);
+  return grp;
+}
 const flames = [];
 
 // Warm light washing up the vault from hidden lamps on the cornice: an additive
@@ -571,7 +637,7 @@ function buildPilasterPair(parent, z, springY) {
     add(parent, box(pilD + 0.18, 0.14, pilW + 0.3), M.carrara, at(pilD + 0.18), cy + 0.445, z);
     // Candle sconce on each pilaster, with the warm glow it throws on the marble.
     const sc = buildSconce(); sc.position.set(side * (half - pilD), 2.85, z); sc.rotation.y = -side * Math.PI / 2; parent.add(sc);
-    const gl = add(parent, new THREE.PlaneGeometry(1.5, 1.9), M.glow, side * (half - pilD - 0.006), 3.0, z);
+    const gl = add(parent, new THREE.PlaneGeometry(1.1, 1.45), M.glow, side * (half - pilD - 0.006), 3.05, z);
     gl.rotation.y = -side * Math.PI / 2; gl.renderOrder = 5;
     L.sconces.push({ x: side * (half - pilD - 1.1), y: 2.6, z });
   }
@@ -589,7 +655,7 @@ function buildPilasterPair(parent, z, springY) {
 function buildDamaskBay(parent, side, z, bayLen) {
   const { hallW, dadoH, wallH } = A, half = hallW / 2;
   const w = bayLen - A.pilW - 0.7, h = 3.3, yc = A.artCY;   // centred on the painting
-  const p = add(parent, box(0.02, h, w), new THREE.MeshStandardMaterial({ map: tex('damask.jpg', w / 0.62, h / 0.93), roughness: 0.62, envMapIntensity: 0.2 }), side * (half - 0.01), yc, z);
+  const p = add(parent, box(0.02, h, w), panelMat('hall', w, h), side * (half - 0.01), yc, z);
   // gilt moulding round the panel
   const t = 0.07;
   add(parent, box(0.05, t, w + 2 * t), M.gold, side * (half - 0.025), yc + h / 2 + t / 2, z);
@@ -667,7 +733,7 @@ function buildRoom(L, finaleTex) {
       for (const dz of [pw / 2 + 0.04, -pw / 2 - 0.04]) add(g, box(0.05, ph, 0.08), M.gold, side * (half - 0.025), py, bz + dz);
       for (const dz of [-pw / 3, pw / 3]) {
         const sc = buildSconce(); sc.scale.setScalar(1.4); sc.position.set(side * (half - 0.02), 3.1, bz + dz); sc.rotation.y = -side * Math.PI / 2; g.add(sc);
-        const gl = add(g, new THREE.PlaneGeometry(2.0, 2.4), M.glow, side * (half - 0.025), 3.35, bz + dz); gl.rotation.y = -side * Math.PI / 2; gl.renderOrder = 5;
+        const gl = add(g, new THREE.PlaneGeometry(1.55, 1.95), M.glow, side * (half - 0.025), 3.5, bz + dz); gl.rotation.y = -side * Math.PI / 2; gl.renderOrder = 5;
       }
     }
     for (let k = 0; k <= nb; k++) {
@@ -1155,7 +1221,7 @@ function applyDaylight(force) {
   hemi.intensity = 0.2 + st.fill * 0.55;
   hemi.color.setRGB(0.6 + st.sky[0] * 0.2, 0.55 + st.sky[1] * 0.2, 0.5 + st.sky[2] * 0.22);
   const candle = 0.45 + 0.55 * st.night;
-  M.glow.color.setRGB(0.55 * candle, 0.32 * candle, 0.14 * candle);
+  M.glow.color.setRGB(0.3 * candle, 0.17 * candle, 0.075 * candle);
   for (const m of coveMats) m.color.setScalar(0.35 + 0.65 * st.night);
   for (const p of fillPool) p.intensity = 7 * candle;
   scene.fog.color.setRGB(0.11 + st.fill * 0.12, 0.07 + st.fill * 0.1, 0.045 + st.fill * 0.08);
@@ -1182,9 +1248,7 @@ const GradeShader = {
     void main(){
       vec2 d = vUv - 0.5; float r2 = dot(d, d);
       vec3 col;
-      col.r = texture2D(tDiffuse, vUv - d * r2 * 0.005).r;
-      col.g = texture2D(tDiffuse, vUv).g;
-      col.b = texture2D(tDiffuse, vUv + d * r2 * 0.005).b;
+      col = texture2D(tDiffuse, vUv).rgb;   // no colour fringing: it tinted bright lamps red and green
       col = aces(col * exposure);
       col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
       // warm, slightly golden grade; deeper, richer shadows
