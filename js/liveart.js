@@ -54,29 +54,48 @@ vec3 sunColor() { return pick(lin(vec3(1.0, 0.93, 0.8)), lin(vec3(1.0, 0.97, 0.8
 vec3 hazeColor() { return pick(lin(vec3(0.86, 0.8, 0.86)), lin(vec3(0.72, 0.84, 0.96)), lin(vec3(0.96, 0.68, 0.5)), lin(vec3(0.8, 0.84, 0.9))); }
 
 // ---------------------------------------------------------------- sky and clouds
+// Cloud density on a ground plane seen in perspective: clouds near the horizon are small, thin and far away.
+float cloudDens(vec2 p) {
+  float hz = max(p.y - 0.4, 0.001);
+  vec2 cp = vec2((p.x - 0.5) / (hz + 0.07) * 0.6 + T * 0.014, 1.0 / (hz + 0.07) * 0.95);
+  cp += 0.4 * vec2(fbm3(cp * 0.8 + T * 0.01), fbm3(cp * 0.8 + 9.0));
+  return fbm(cp * vec2(2.7, 2.1));
+}
 vec3 skyCol(vec2 p) {
-  vec3 zen = pick(lin(vec3(0.3, 0.52, 0.86)), lin(vec3(0.1, 0.36, 0.8)), lin(vec3(0.34, 0.36, 0.6)), lin(vec3(0.46, 0.54, 0.7)));
-  vec3 hor = hazeColor() * 0.95;
-  vec3 c = mix(hor, zen, pow(smoothstep(0.4, 1.0, p.y), 0.85));
+  float h = clamp((p.y - 0.4) / 0.6, 0.0, 1.0);                 // 0 at the horizon, 1 at the zenith
   vec3 sc = sunColor();
+  vec3 zen = pick(lin(vec3(0.2, 0.42, 0.82)), lin(vec3(0.06, 0.28, 0.72)), lin(vec3(0.22, 0.28, 0.52)), lin(vec3(0.38, 0.48, 0.66)));
+  vec3 mid = pick(lin(vec3(0.44, 0.64, 0.92)), lin(vec3(0.26, 0.54, 0.9)), lin(vec3(0.5, 0.5, 0.7)), lin(vec3(0.56, 0.64, 0.78)));
+  vec3 hor = hazeColor();
+  // Rayleigh-style gradient: deep overhead, paler and warmer toward the horizon
+  vec3 c = mix(hor, mid, smoothstep(0.0, 0.32, h));
+  c = mix(c, zen, pow(smoothstep(0.2, 1.0, h), 1.2));
   vec2 d = p - SUN; d.x *= 1.333; float r = length(d);
-  c += sc * (0.22 * exp(-r * 5.0) + 0.9 * exp(-r * 17.0));
-  c += sc * smoothstep(0.045, 0.028, r) * 7.0;
-  // clouds: warped noise, bright rims on the side facing the sun
-  vec2 cq = vec2(p.x * 2.4 - T * 0.02, p.y * 5.8);
-  cq += 0.3 * vec2(fbm3(cq * 1.6 + T * 0.012), fbm3(cq * 1.6 + 7.0));
-  float cd = fbm(cq * vec2(1.0, 1.9));
-  float cover = pickf(0.52, 0.6, 0.47, 0.4);
-  float dens = smoothstep(cover, cover + 0.2, cd) * smoothstep(0.5, 0.75, p.y);
-  vec2 ts = normalize(SUN - p + 1e-4) * 0.011;
-  float cd2 = fbm((cq + ts * vec2(2.4, 5.8)) * vec2(1.0, 1.9));
-  float lit = clamp((cd - cd2) * 9.0 + 0.45, 0.0, 1.0);
-  vec3 shade = mix(c * 0.5, lin(vec3(0.55, 0.6, 0.74)), 0.55);
-  vec3 bright = mix(vec3(1.05), sc, 0.4) * (1.0 + 0.5 * exp(-r * 3.0));
-  c = mix(c, mix(shade, bright, lit), dens * 0.93);
-  // high wisps
-  float wisp = smoothstep(0.55, 0.9, fbm3(vec2(p.x * 1.4 + T * 0.01, p.y * 22.0))) * smoothstep(0.7, 0.95, p.y) * 0.25;
-  c = mix(c, bright, wisp);
+  // Mie scattering: a warm glow around the sun and a brighter horizon on the sun's side
+  c += sc * 0.3 * exp(-abs(p.x - SUN.x) * 1.7) * exp(-h * 7.0);
+  c += sc * (0.16 * exp(-r * 3.2) + 0.55 * exp(-r * 13.0));
+  c += sc * smoothstep(0.042, 0.026, r) * 8.0;
+  // clouds
+  float hz = p.y - 0.4;
+  if (hz > 0.0) {
+    float d1 = cloudDens(p);
+    float cover = pickf(0.47, 0.53, 0.43, 0.38);
+    float dens = smoothstep(cover, cover + 0.14, d1);
+    // lighting: compare density here with a step toward the sun; thinner toward the sun = lit side
+    vec2 toSun = normalize(SUN - p + vec2(1e-4, 1e-4));
+    float ds = cloudDens(p + toSun * 0.02);
+    float shade = clamp((d1 - ds) * 12.0 + 0.5, 0.0, 1.0);
+    float thin = 1.0 - smoothstep(cover, cover + 0.32, d1);       // thin edges let the sun shine through
+    vec3 amb = mix(c, lin(vec3(0.46, 0.52, 0.68)), 0.55) * 0.8;
+    vec3 litc = mix(vec3(1.05), sc, 0.4) * (1.0 + 0.5 * exp(-r * 2.2));
+    vec3 cc = mix(amb, litc, shade) + sc * thin * 0.6 * exp(-r * 1.6);
+    cc = mix(cc, c, 0.35 * smoothstep(0.2, 0.0, hz) );
+    c = mix(c, cc, dens * 0.96 * smoothstep(0.0, 0.05, hz));
+    // high, thin cirrus streaks
+    vec2 ci = vec2(p.x * 1.2 + T * 0.008, p.y * 26.0 + 0.5 * fbm3(vec2(p.x * 3.0, p.y * 4.0)));
+    float cir = smoothstep(0.52, 0.95, fbm3(ci)) * smoothstep(0.62, 0.9, p.y) * 0.3;
+    c = mix(c, mix(vec3(1.0), sc, 0.3) * 1.05, cir);
+  }
   return c;
 }
 
@@ -154,18 +173,46 @@ vec3 land(vec2 p) {
 }
 
 // ------------------------------------------------------------------------ lake
+float waveH(vec2 q, float t) {
+  float h = 0.0;
+  h += vnoise(vec2(q.x * 1.0 + t * 0.22, q.y * 2.4 - t * 0.38)) * 0.55;
+  h += vnoise(vec2(q.x * 2.3 - t * 0.33, q.y * 5.2 + t * 0.6)) * 0.3;
+  h += vnoise(vec2(q.x * 5.1 + t * 0.5, q.y * 11.0 - t * 0.8)) * 0.15;
+  return h;
+}
 vec3 lake(vec2 p) {
-  float depth = (SHORE - p.y) / (SHORE - LAKE_BOT);
-  float rip = sin(p.y * 190.0 + T * 1.5 + 3.0 * fbm3(vec2(p.x * 6.0, p.y * 30.0)));
-  vec2 q = vec2(p.x + 0.006 * rip * (0.3 + depth), 2.0 * SHORE - p.y + 0.004 * rip);
-  vec3 refl = land(q) * (0.8 - 0.25 * depth);
-  vec3 water = pick(lin(vec3(0.16, 0.38, 0.46)), lin(vec3(0.08, 0.34, 0.46)), lin(vec3(0.2, 0.28, 0.36)), lin(vec3(0.45, 0.55, 0.62)));
-  vec3 c = mix(refl, water * 1.2, 0.3 + 0.35 * depth);
-  float path = exp(-pow((p.x - SUN.x) / (0.035 + 0.15 * depth), 2.0));
-  float gl = step(0.9, hash1(floor(p * vec2(300.0, 220.0)) + floor(T * 7.0)));
-  c += sunColor() * (gl * path * pickf(1.9, 2.4, 1.7, 1.0) + 0.18 * path * (0.5 + 0.5 * rip));
-  float ice = W.w * smoothstep(0.5, 0.95, depth + 0.35 * vnoise(p * 28.0) + 0.1);
+  float depth = clamp((SHORE - p.y) / (SHORE - LAKE_BOT), 0.0, 1.0);     // 0 at the far shore, 1 near you
+  float persp = 1.0 / (0.1 + depth * 1.25);                               // ripples shrink toward the horizon
+  vec2 wp = vec2(p.x * 7.0 * persp, persp * 3.2);
+  float h0 = waveH(wp, T), hx = waveH(wp + vec2(0.06, 0.0), T), hy = waveH(wp + vec2(0.0, 0.06), T);
+  vec2 n = vec2(hx - h0, hy - h0) * 16.0;                                 // surface slope
+  float calm = 0.5 + 0.5 * smoothstep(0.35, 0.8, vnoise(vec2(p.x * 2.5 + T * 0.04, p.y * 14.0)));   // wind lanes: calm and rough bands
+  vec2 sl = n * calm;
+  // reflection: mirror image of everything above, bent by the slope (more near you, where waves look bigger)
+  vec2 q = vec2(p.x + sl.x * 0.016 * (0.25 + depth), 2.0 * SHORE - p.y + sl.y * 0.03 * (0.25 + depth));
+  vec3 refl = land(q);
+  // the water itself: deep blue-green far out, clearer and greener in the shallows
+  vec3 deepC = pick(lin(vec3(0.05, 0.2, 0.28)), lin(vec3(0.03, 0.2, 0.32)), lin(vec3(0.08, 0.16, 0.24)), lin(vec3(0.3, 0.4, 0.48)));
+  vec3 shallow = pick(lin(vec3(0.16, 0.42, 0.4)), lin(vec3(0.1, 0.44, 0.42)), lin(vec3(0.22, 0.36, 0.32)), lin(vec3(0.6, 0.7, 0.74)));
+  vec3 body = mix(deepC, shallow, smoothstep(0.55, 1.0, depth) * (0.7 + 0.5 * vnoise(p * vec2(40.0, 30.0))));
+  body += sunColor() * 0.06 * smoothstep(0.35, 0.9, h0) * calm;           // sun glows through the wave crests
+  // Fresnel: low angles reflect like a mirror; looking down you see into the water
+  float F = mix(0.88, 0.42, smoothstep(0.0, 1.0, depth)) * (1.0 - 0.28 * length(sl) * (0.3 + depth));
+  vec3 c = mix(body, refl * (0.92 - 0.12 * depth), clamp(F, 0.0, 1.0));
+  // sun glitter: tiny facets facing the sun, in a path that widens toward you
+  float pathW = 0.03 + 0.16 * depth;
+  float path = exp(-pow((p.x - SUN.x) / pathW, 2.0));
+  float facet = smoothstep(0.66, 0.9, waveH(wp * 1.9 + 3.1, T * 1.3) + 0.25 * (sl.y + 0.3)) * calm;
+  float sp = step(0.93, hash1(floor(p * vec2(320.0, 240.0)) + floor(T * 6.0)));
+  c += sunColor() * (facet * path * pickf(2.2, 2.8, 2.0, 1.1) + sp * path * 1.3 + 0.12 * path * (0.5 + 0.5 * smoothstep(0.4, 0.8, h0)));
+  // ice at the edges in winter
+  float ice = W.w * smoothstep(0.55, 0.95, depth + 0.3 * vnoise(p * 26.0) + 0.1);
   c = mix(c, lin(vec3(0.78, 0.86, 0.94)) * (0.8 + 0.3 * vnoise(p * vec2(60.0, 20.0))), ice * 0.75);
+  // foam where the little waves reach the shore
+  float mt = LAKE_BOT + 0.01 + 0.018 * sin(p.x * 6.0 + 1.0) + 0.012 * vnoise(vec2(p.x * 20.0, 1.0));
+  float lap = 0.5 + 0.5 * sin(p.x * 50.0 + T * 1.1) * sin(T * 0.8 + p.x * 9.0);
+  float foam = smoothstep(0.016, 0.0, p.y - mt - 0.005 * lap) * (0.6 + 0.6 * vnoise(vec2(p.x * 90.0 + T, p.y * 90.0))) * (1.0 - W.w * 0.6);
+  c = mix(c, lin(vec3(0.95, 0.97, 1.0)), clamp(foam, 0.0, 0.8));
   return c;
 }
 
