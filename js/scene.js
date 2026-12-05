@@ -1080,10 +1080,12 @@ const beamMat = new THREE.ShaderMaterial({
   vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
   fragmentShader: `uniform vec3 color; uniform float strength, time; varying vec2 vUv; varying vec3 vW;
     void main(){
-      float edge = pow(sin(3.14159 * vUv.x), 1.6);
+      float ux = clamp(vUv.x, 0.0, 1.0);
+      float edge = smoothstep(0.0, 0.5, ux) * smoothstep(1.0, 0.5, ux);   // soft sides; can never go negative (no NaN on real GPUs)
+      edge *= edge;
       float fall = mix(1.0, 0.18, vUv.y);
       float dust = 0.82 + 0.18 * sin(vW.x * 3.1 + vW.z * 2.3 + time * 0.35) * sin(vW.y * 4.7 - time * 0.27);
-      gl_FragColor = vec4(color * strength * edge * fall * dust, 1.0);
+      gl_FragColor = vec4(max(color * strength * edge * fall * dust, vec3(0.0)), 1.0);
     }`,
   transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
 function paneTexture() {
@@ -1184,7 +1186,7 @@ const GradeShader = {
       col.g = texture2D(tDiffuse, vUv).g;
       col.b = texture2D(tDiffuse, vUv + d * r2 * 0.005).b;
       col = aces(col * exposure);
-      col = pow(col, vec3(1.0 / 2.2));
+      col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
       // warm, slightly golden grade; deeper, richer shadows
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(col, col * vec3(1.04, 1.0, 0.93), 0.45);
