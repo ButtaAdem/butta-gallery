@@ -227,7 +227,7 @@ function stand() {
 
 function fillPanel(st) {
   const p = st.p;
-  $('pKicker').textContent = st.kind === 'finale' ? 'The final room' : `No. ${String(st.i + 1).padStart(2, '0')}${p.year ? ' · ' + p.year : ''}`;
+  $('pKicker').textContent = st.kind === 'finale' ? 'The final room' : `No. ${String(st.i + 1).padStart(2, '0')}${p.year ? ' · ' + p.year : ''}${p.role ? ' · ' + p.role : ''}`;
   $('pTitle').textContent = p.title;
   $('pTagline').textContent = p.tagline || '';
   const media = [{ src: p.cover, caption: p.title }, ...(p.media || [])].filter(m => m.src);
@@ -253,7 +253,8 @@ function fillPanel(st) {
   const links = $('pLinks'); links.innerHTML = '';
   for (const l of p.links || []) {
     const a = document.createElement('a'); a.href = l.url; a.textContent = l.label + ' ↗';
-    a.target = '_blank'; a.rel = 'noopener'; links.append(a);
+    if (/^mailto:/.test(l.url)) a.textContent = l.label; else { a.target = '_blank'; a.rel = 'noopener'; }
+    links.append(a);
   }
   $('pPrev').disabled = st.i === 0;
   $('pNext').disabled = st.i === all.length - 1;
@@ -669,7 +670,13 @@ function frame() {
 
 /* ───────────────────────── Boot ───────────────────────── */
 
-S.init(view, layout, f => { loadBar.style.transform = `scaleX(${f})`; });
+try { S.init(view, layout, f => { loadBar.style.transform = `scaleX(${f})`; }); }
+catch (err) {        // no WebGL here: the work is still a click away
+  console.warn('Gallery could not start:', err);
+  entrance.classList.add('failed');
+  entrance.querySelector('.quick').innerHTML = "This browser can't draw the 3D gallery. <a href=\"work.html\">Read the catalogue instead</a>";
+  return;
+}
 (function waitReady() {
   if (S.ready) { entrance.classList.add('ready'); enterBtn.disabled = false; enterBtn.focus({ preventScroll: true }); }
   else requestAnimationFrame(waitReady);

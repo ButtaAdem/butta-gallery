@@ -19,6 +19,14 @@ Then open http://localhost:8000. Any static host works for the real site
 Edit **`js/projects.js`** only. Add an entry, put its image in `art/`, reload.
 The hall grows a bay per project, alternating left and right walls.
 
+## The catalogue (`work.html`)
+The same projects on one plain, fast page: for people in a hurry, phones, and browsers without WebGL.
+It reads `js/projects.js` too, so there is nothing extra to maintain.
+
+## About you
+`window.GALLERY_PROFILE` in `js/projects.js` holds your name and links. Fill in `email`, `linkedin` or
+`resume` and a button appears in the final room and in the catalogue; leave one empty and it stays hidden.
+
 ## The final piece
 `window.GALLERY_FINALE` at the bottom of `js/projects.js` is the large painting
 above the bench at the end. Swap `cover` for your own artwork (any landscape
@@ -67,6 +75,8 @@ light follow it. Sunsets shift with the seasons. No location permission is asked
   erosion, forests, a cabin), stored as colour and light separately, and relit live by the sun and moon in the
   shader, with clouds, water, weather and aurora on top. To rebuild it (needs Blender's `bpy`, `numba`, `opencv`):
   `python tools/alpine/terrain.py OUT`, `tools/alpine/run.sh`, then `python tools/alpine/pack.py`.
+- `tools/make_dove.py`: packs the Matrix dove's 24 frames into `art/dove-frames.webp`; `tools/covers/`: source of drawn covers
+- `art/share.jpg`: the picture shown when the link is shared; `favicon.svg`, `art/icon-180.png`: icons
 - Nameplates under paintings use the project's `title`; add `plate: '...'` to a project for a second line
 - `vendor/`: three.js r128 (MIT, see `THREE-LICENSE.txt`)
 

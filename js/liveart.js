@@ -383,7 +383,31 @@ function sunlight(el) {
   const k = 3.1 * smooth(-3.5, 4, el); return [0.055, 0.105, 0.225].map(t => k * Math.exp(-t * Math.min(am, 17)));
 }
 
+/* A flipbook: the Matrix dove, 24 frames at 12 a second, packed three to a tile (one per colour channel). */
+const FLIP_FRAG = /* glsl */`
+precision highp float;
+varying vec2 vUv; uniform sampler2D uTex; uniform float uFrame, uBright, uGamma, uFade;
+void main() {
+  float tile = floor(uFrame / 3.0 + 0.001), ch = uFrame - tile * 3.0;
+  vec2 cell = vec2(mod(tile, 4.0), 1.0 - floor(tile / 4.0 + 0.001)), p = clamp(vUv, 0.004, 0.996);
+  vec3 s = texture2D(uTex, (cell + p) / vec2(4.0, 2.0), -0.4).rgb;
+  float a = ch < 0.5 ? s.r : ch < 1.5 ? s.g : s.b; a *= a;
+  vec2 v = vUv - 0.5;
+  vec3 c = vec3(0.0045, 0.0045, 0.005) + a * vec3(1.02, 1.0, 0.94) * (1.0 - 0.5 * dot(v, v));
+  gl_FragColor = vec4(pow(max(c * uBright * uFade, 0.0), vec3(uGamma)), 1.0);
+}`;
+function flipbook(name, opts) {
+  let ready = false, shownAt = -1;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const tex = new THREE.TextureLoader().load((opts.base || 'art/') + name + '-frames.webp', () => { ready = true; }, undefined, () => console.warn('liveart: missing ' + name));
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
+  const material = new THREE.ShaderMaterial({ uniforms: { uTex: { value: tex }, uFrame: { value: 7 }, uBright: { value: (opts.brightness || 1) * 1.1 }, uGamma: { value: opts.gamma || 1 }, uFade: { value: 0 } }, vertexShader: SHOW_VERT, fragmentShader: FLIP_FRAG });
+  return { material, aspect: 4 / 3, get ready() { return ready; },
+    update(t) { if (!ready) return; if (shownAt < 0) shownAt = t; material.uniforms.uFade.value = smooth(0, 1.2, t - shownAt + 0.02); if (!still) material.uniforms.uFrame.value = Math.floor(t * 12) % 24; } };
+}
+
 function create(name, opts = {}) {
+  if (name === 'dove') return flipbook(name, opts);
   const aspect = opts.aspect || 4 / 3, low = !!opts.low;
   const across = opts.dots || (low ? 256 : 320), down = Math.round(across / aspect), base = (opts.base || 'art/') + name + '/';
   const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat); blank.needsUpdate = true;

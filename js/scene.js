@@ -532,6 +532,26 @@ function loadStatueGeo(file) {
   });
   return statueCache[file];
 }
+/* A light version of a statue for when it is far off or seen in the floor: vertices that share a
+   small cell are joined into one, keeping the carved normals and the baked shading. */
+function lighter(g, cells) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color && g.attributes.color.array, I = g.index.array, n = P.length / 3;
+  g.computeBoundingBox(); const b = g.boundingBox, s = cells / (b.max.y - b.min.y), W = Math.ceil((b.max.x - b.min.x) * s) + 1, H = cells + 2;
+  const map = new Map(), id = new Uint32Array(n), pos = [], nor = [], col = [], cnt = [];
+  for (let i = 0; i < n; i++) {
+    const k = i * 3, key = (((P[k + 2] - b.min.z) * s | 0) * H + ((P[k + 1] - b.min.y) * s | 0)) * W + ((P[k] - b.min.x) * s | 0);
+    // the two sides of a thin fold must not be joined: split by the way they face
+    const key2 = key * 6 + (Math.abs(N[k]) > Math.abs(N[k + 2]) ? (N[k] > 0 ? 0 : 1) : (N[k + 2] > 0 ? 2 : 3));
+    let v = map.get(key2); if (v === undefined) { v = cnt.length; map.set(key2, v); cnt.push(0); pos.push(0, 0, 0); nor.push(0, 0, 0); col.push(0, 0, 0); }
+    id[i] = v; cnt[v]++; for (let a = 0; a < 3; a++) { pos[v * 3 + a] += P[k + a]; nor[v * 3 + a] += N[k + a]; col[v * 3 + a] += C ? C[k + a] : 1; }
+  }
+  for (let v = 0; v < cnt.length; v++) { const l = Math.hypot(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]); for (let a = 0; a < 3; a++) { pos[v * 3 + a] /= cnt[v]; col[v * 3 + a] /= cnt[v]; nor[v * 3 + a] = l > 1e-6 ? nor[v * 3 + a] / l : (a === 1 ? 1 : 0); } }
+  const idx = []; for (let i = 0; i < I.length; i += 3) { const a = id[I[i]], c = id[I[i + 1]], d = id[I[i + 2]]; if (a !== c && c !== d && a !== d) idx.push(a, c, d); }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  if (C) o.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); o.setIndex(idx); return o;
+}
+const statueMeshes = [];
+function statueDetail(camZ) { for (const m of statueMeshes) { const u = m.userData, d = Math.abs(u.z - camZ); m.geometry = d < (m.geometry === u.full ? 8.5 : 7.5) ? u.full : u.light; } }
 function placeStatue(parent, spec, x, y, z, yaw) {
   loadStatueGeo(spec.file).then(g => {
     const m = new THREE.Mesh(g, M.statue);
@@ -539,6 +559,8 @@ function placeStatue(parent, spec, x, y, z, yaw) {
     m.scale.setScalar(s); m.position.set(x, y, z); m.rotation.y = yaw + spec.yaw;
     m.castShadow = true; m.receiveShadow = true; m.userData.noMerge = true;
     parent.add(m);
+    if (!g.userData.light) g.userData.light = lighter(g, 96);
+    m.userData.full = g; m.userData.light = g.userData.light; m.userData.z = z; statueMeshes.push(m);
     statuesPlaced.push({ x, y, z, h: spec.h, side: Math.sign(x) });
     // tight dark contact shadow where the base meets the pedestal
     g.computeBoundingBox();
@@ -767,12 +789,11 @@ function buildNicheBay(parent, side, z, statue) {
   // A true recess: a curved back in pale marble under a carved scallop shell, framed in gilt.
   const r = NICHE.r, ah = NICHE.h, D = NICHE.d, y0 = dadoH + 0.25;
   const panel = new THREE.Group(); panel.position.set(side * (half - 0.004), y0, z); panel.rotation.y = -side * Math.PI / 2; parent.add(panel);
-  const surf = (nu, nv, f, ao, su, sv) => {
+  const shells = [], surf = (nu, nv, f, ao, su, sv) => {
     const pos = [], uv = [], col = [], idx = [];
     for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const u = i / nu, v = j / nv, q = f(u, v), k = ao(u, v); pos.push(...q); uv.push(u * su, v * sv); col.push(k, k * (0.93 + 0.07 * k), k * (0.84 + 0.16 * k)); }
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i; idx.push(a, a + nu + 2, a + 1, a, a + nu + 1, a + nu + 2); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, M.niche); m.userData.noMerge = true; m.receiveShadow = true; panel.add(m); return m;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); shells.push(g);
   };
   const dp = (u) => Math.sin(u * Math.PI);                                   // 0 at the wall, 1 at the back
   surf(36, 14, (u, v) => [-Math.cos(u * Math.PI) * r, v * ah, -dp(u) * D], (u, v) => (0.98 - 0.50 * Math.pow(dp(u), 0.8)) * (0.52 + 0.48 * Math.min(1, v * 4)) * (1 - 0.16 * v), 1.1, 1.3);
@@ -782,6 +803,7 @@ function buildNicheBay(parent, side, z, statue) {
     const th = u * Math.PI, e = v * Math.PI / 2, fl = Math.abs(Math.sin(u * Math.PI * F)), k = 1 - 0.085 * (1 - Math.pow(fl, 0.7)) * Math.min(1, v * 3) ;
     return [-Math.cos(th) * r * Math.sin(e) * (0.985 + 0.015 * k), ah + Math.sin(th) * r * Math.sin(e) * (0.985 + 0.015 * k), -Math.cos(e) * D * 0.98 * k + (1 - k) * 0.9 * Math.sin(e)];
   }, (u, v) => (0.50 + 0.46 * v) * (0.62 + 0.38 * Math.pow(Math.abs(Math.sin(u * Math.PI * F)), 0.55)), 2, 0.8);
+  { const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(shells, false), M.niche); m.userData.noMerge = true; m.receiveShadow = true; panel.add(m); }
   add(panel, new THREE.SphereGeometry(0.11, 24, 14), M.goldSmooth, 0, ah + 0.01, -D * 0.93).scale.set(1.25, 0.8, 0.5);
   { const pts = []; for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI; pts.push(new THREE.Vector3(-Math.cos(a) * r * 0.985, ah - 0.02, -Math.sin(a) * D * 0.97)); }
     add(panel, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.022, 7), M.goldSmooth); }   // gilt string course where the shell springs
@@ -1035,7 +1057,8 @@ function hangPainting(st, texture) {
   g.add(buildFrame(w, h, F));
   const cv = live ? new THREE.Mesh(new THREE.PlaneGeometry(w, h), live.material) : canvasMesh(texture, w, h);
   cv.position.z = F * 0.06; g.add(cv);
-  if (live) { live.z = -st.pos / PX; liveArts.push(live); cv.userData.noMerge = true; }
+  if (live) { live.z = -st.pos / PX; liveArts.push(live); cv.userData.noMerge = true;
+    live.material.transparent = true; cv.renderOrder = 7.5; }      // painted after the sun patches, so sunlight on the wall never washes out a glowing picture
   // brass picture light: wall plate, swan-neck arm, half-round hood
   const ly = h / 2 + F + 0.2, lw = w * 0.55;
   add(g, new THREE.RoundedBoxGeometry(0.09, 0.14, 0.02, 2, 0.008), M.brass, 0, h / 2 + F + 0.04, 0.01);
@@ -1053,7 +1076,7 @@ function hangPainting(st, texture) {
     const sg = new THREE.ShapeGeometry(o), p = sg.attributes.position, uv = sg.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / sw + 0.5, (p.getY(k) + dy) / sh + 0.5);
     add(g, sg, M.aoBox, 0, 0, 0.0065).renderOrder = 2;
   }
-  { const np = namePlate(st.p.title || '', st.p.plate || (live ? 'Alpine Year · living pixels' : st.p.kind || '')); np.position.set(0, -h / 2 - F - 0.17, 0.02); g.add(np); }
+  { const np = namePlate(st.p.title || '', st.p.plate || ''); np.position.set(0, -h / 2 - F - 0.17, 0.02); g.add(np); }
   g.position.set(st.side * (half - 0.03), A.eye + st.artYm, -st.pos / PX);
   g.rotation.y = -st.side * Math.PI / 2;
   scene.add(g);
@@ -1442,6 +1465,11 @@ function init(container, layout, onProgress) {
       clipBias: 0.003, textureWidth: Math.floor(innerWidth * 0.4), textureHeight: Math.floor(innerHeight * 0.4), color: 0x8a8580 });
     reflector.rotation.x = -Math.PI / 2; reflector.position.set(0, -0.001, zc);
     scene.add(reflector);
+    const mirror = reflector.onBeforeRender;       // the floor sees the light statues, never the 90,000-triangle ones
+    reflector.onBeforeRender = function (...a) {
+      const was = statueMeshes.map(m => m.geometry); statueMeshes.forEach(m => { m.geometry = m.userData.light; });
+      mirror.apply(this, a); statueMeshes.forEach((m, i) => { m.geometry = was[i]; });
+    };
   }
 
   const ctx = renderer.getContext();
@@ -1518,7 +1546,7 @@ function mergeStatic(root, skipPickables = true) {
     // group by material AND by bay along the hall, so the GPU can skip what's behind you and draw near things first
     g.computeBoundingBox();
     const bb = g.boundingBox, span = bb.max.z - bb.min.z;
-    const chunk = span > 8 ? 'long' : Math.floor((bb.min.z + bb.max.z) / 2 / 5.5);
+    const chunk = span > 8 ? 'long' : Math.floor((bb.min.z + bb.max.z) / 2 / 11);
     const key = o.material.uuid + '|' + chunk;
     if (!groups.has(key)) groups.set(key, { mat: o.material, geos: [], order: o.renderOrder });
     groups.get(key).geos.push(g);
@@ -1654,7 +1682,7 @@ function render(s) {
   // Shadow maps re-render all at once; do it when you've (nearly) stopped, never mid-stride.
   if (shadowDirty && (stillFor > 0.12 || performance.now() - shadowDirty > 1600)) { renderer.shadowMap.needsUpdate = true; shadowDirty = 0; }
   if (ready) { updateLights(L, camera.position.z); if (t - dayTimer > 30) { dayTimer = t; applyDaylight(false); } beamMat.uniforms.time.value = t; }
-  flickerFlames(t);
+  flickerFlames(t); statueDetail(camera.position.z);
   for (const a of liveArts) if (Math.abs(camera.position.z - a.z) < 24) a.update(t, renderer);   // only repaint while you're near it
   if (chandLight) chandLight.intensity = 60 * (1 + Math.sin(t * 7.1) * 0.025 + Math.sin(t * 13.7) * 0.02);
   grade.uniforms.time.value = t;

@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>MelodyMood cover</title>
+<!-- Cover art for MelodyMood. Open at 1600 x 1200 and screenshot to art/melodymood.jpg -->
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#0b0713}canvas{display:block}</style><canvas id="c" width="1600" height="1200"></canvas>
+<script>
+const g=c.getContext('2d'),W=1600,H=1200,X=800,Y=560;let s=7;const R=()=>(s=(s*16807)%2147483647)/2147483647;
+const moods=[[250,196,92],[244,132,72],[226,72,96],[150,74,190],[62,110,214],[52,176,176],[132,196,110],[250,196,92]];
+const col=t=>{t=((t%1)+1)%1*7;const i=t|0,f=t-i;return moods[i].map((v,k)=>v+(moods[i+1][k]-v)*f|0)};
+let b=g.createRadialGradient(X,Y,80,X,Y,980);b.addColorStop(0,'#2a1636');b.addColorStop(.45,'#150b20');b.addColorStop(1,'#07040c');g.fillStyle=b;g.fillRect(0,0,W,H);
+g.globalCompositeOperation='lighter';
+for(let k=0;k<7;k++){const a=k/7*6.283-1.57,q=g.createRadialGradient(X+Math.cos(a)*400,Y+Math.sin(a)*400,0,X+Math.cos(a)*400,Y+Math.sin(a)*400,430),m=col(k/7);q.addColorStop(0,`rgba(${m},.15)`);q.addColorStop(1,`rgba(${m},0)`);g.fillStyle=q;g.fillRect(0,0,W,H);}
+// the song, wrapped round the record: each bar a beat, each hue a mood
+const N=220;for(let i=0;i<N;i++){const t=i/N,a=t*6.2832-1.5708,e=.5+.5*Math.sin(t*6.283*3+.6),l=22+150*Math.pow(Math.abs(Math.sin(t*41)*.55+Math.sin(t*97+1)*.45),1.2)*(.35+.65*e)+R()*22,m=col(t);
+ g.strokeStyle=`rgba(${m},.95)`;g.lineWidth=5.2;g.lineCap='round';g.shadowColor=`rgba(${m},.8)`;g.shadowBlur=18;g.beginPath();g.moveTo(X+Math.cos(a)*322,Y+Math.sin(a)*322);g.lineTo(X+Math.cos(a)*(322+l),Y+Math.sin(a)*(322+l));g.stroke();}
+g.shadowBlur=0;g.globalCompositeOperation='source-over';
+g.fillStyle='#08060b';g.beginPath();g.arc(X,Y,300,0,7);g.fill();
+for(let r=112;r<296;r+=2.6){g.strokeStyle=`rgba(255,240,225,${.03+.05*R()})`;g.lineWidth=1;g.beginPath();g.arc(X,Y,r,0,7);g.stroke();}
+for(const r of[150,198,246]){g.strokeStyle='rgba(0,0,0,.85)';g.lineWidth=4;g.beginPath();g.arc(X,Y,r,0,7);g.stroke();}
+for(const a0 of[-.95,2.19]){const cg=g.createConicGradient(a0-.42,X,Y);cg.addColorStop(0,'rgba(255,235,215,0)');cg.addColorStop(.067,'rgba(255,235,215,.24)');cg.addColorStop(.134,'rgba(255,235,215,0)');cg.addColorStop(1,'rgba(255,235,215,0)');g.fillStyle=cg;g.beginPath();g.arc(X,Y,298,0,7);g.arc(X,Y,108,0,7,true);g.fill();}
+const lg=g.createConicGradient(-1.57,X,Y);moods.forEach((m,i)=>lg.addColorStop(i/7,`rgb(${m})`));g.fillStyle=lg;g.beginPath();g.arc(X,Y,104,0,7);g.fill();g.fillStyle='rgba(20,8,24,.35)';g.beginPath();g.arc(X,Y,104,0,7);g.fill();
+g.fillStyle='#0b0713';g.beginPath();g.arc(X,Y,11,0,7);g.fill();g.strokeStyle='rgba(255,240,220,.6)';g.lineWidth=1.5;g.beginPath();g.arc(X,Y,92,0,7);g.stroke();
+document.fonts.load('italic 500 90px "Cormorant Garamond"').then(()=>{g.textAlign='center';g.fillStyle='#f7ead6';g.font='italic 500 104px "Cormorant Garamond",Georgia,serif';g.fillText('MelodyMood',X,1130);
+ const im=g.getImageData(0,0,W,H),d=im.data;for(let i=0;i<d.length;i+=4){const n=(R()-.5)*9;d[i]+=n;d[i+1]+=n;d[i+2]+=n}g.putImageData(im,0,0);document.title='done'});
+</script>
