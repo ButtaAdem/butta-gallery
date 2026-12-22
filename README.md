@@ -61,6 +61,13 @@ light follow it. Sunsets shift with the seasons. No location permission is asked
 - `tex/`: generated textures (marble, damask, coffers, gilt) and the placeholder final painting
 - `models/`: the statues (see Statues)
 - `tools/make_textures.py`: regenerates everything in `tex/` (`python3 tools/make_textures.py`)
+- `tools/make_marble.py`: the stone (Calacatta, Crema Marfil, Portoro and the cut-slab floor)
+- `js/liveart.js` + `art/alpine/`: the living painting "Alpine Year" in PlanU's frame. One day and night per
+  season, 34 seconds each. The landscape is modelled and ray-traced ahead of time (terrain with simulated
+  erosion, forests, a cabin), stored as colour and light separately, and relit live by the sun and moon in the
+  shader, with clouds, water, weather and aurora on top. To rebuild it (needs Blender's `bpy`, `numba`, `opencv`):
+  `python tools/alpine/terrain.py OUT`, `tools/alpine/run.sh`, then `python tools/alpine/pack.py`.
+- Nameplates under paintings use the project's `title`; add `plate: '...'` to a project for a second line
 - `vendor/`: three.js r128 (MIT, see `THREE-LICENSE.txt`)
 
 ## Wallpaper and lamps

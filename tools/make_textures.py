@@ -417,7 +417,8 @@ def make_velvet():
 
 
 if __name__ == '__main__':
-    make_floor(); make_wall(); make_portoro(); make_carrara(); make_damask()
+    import make_marble as mm; mm.save("carrara.jpg", mm.calacatta(1024, 100)); mm.save("wall_marble.jpg", mm.crema(1024, 140)); mm.save("portoro.jpg", mm.portoro(1024, 200)); mm.save("floor_marble.jpg", mm.floor(2048), 88)   # the stone now comes from make_marble.py
+    make_damask()
     make_coffer(); make_gilt(); make_canvas(); make_walnut(); make_finale()
     make_medallion(); make_shadow(); make_ornament(); make_velvet()
 

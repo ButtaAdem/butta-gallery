@@ -102,6 +102,12 @@ function makeMaterials() {
   M.candleOld = std({ color: 0xf2ead8, roughness: 0.6, emissive: 0x3a2a10, emissiveIntensity: 0.6 });
   M.lens = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.3, 2.4) });
   M.lensSoft = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.15, 0.85) });
+  // soft contact shading where surfaces meet (corners, under ledges, behind frames): black, faded by a gradient
+  const shade = (img, op) => new THREE.MeshBasicMaterial({ map: img, color: 0x120a04, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  M.aoEdge = shade(aoTexture('edge'), 0.62); M.aoBox = shade(aoTexture('box'), 0.8);
+  M.giltLeaf = std({ color: 0xc79a4e, metalness: 1, roughness: 0.4, envMapIntensity: 1.9, side: THREE.DoubleSide });
+  M.niche = std({ map: tex('wall_marble.jpg', 1, 1), color: 0xf4e8d4, roughness: 0.42, envMapIntensity: 0.35, vertexColors: true, side: THREE.DoubleSide });
+  M.engraved = std({ color: 0xffffff, metalness: 0.85, roughness: 0.34, envMapIntensity: 1.7 });
   M.crystal = std({ color: 0xffffff, metalness: 0.2, roughness: 0.02, envMapIntensity: 4, emissive: 0x1a1006, transparent: true, opacity: 0.85 });
   M.shadow = new THREE.MeshBasicMaterial({ map: tex('shadow.png', 1, 1, false), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.55 });
   M.medallion = std({ map: tex('medallion.png', 1, 1), transparent: true, roughness: 0.12, envMapIntensity: 0.8, depthWrite: false });
@@ -365,6 +371,73 @@ function coveGlow(parent, r, len, springY, zc, k) {
   m.position.set(0, springY, zc); m.renderOrder = 4; parent.add(m);
 }
 
+/* Contact shading. 'edge': dark along the top edge, fading downward. 'box': a soft-edged dark rectangle. */
+function aoTexture(kind) {
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), im = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let a;
+    if (kind === 'edge') a = Math.pow(1 - y / (N - 1), 2.6);
+    else { const f = t => { const d = Math.min(t, N - 1 - t) / (N * 0.2); const q = Math.min(1, d); return q * q * (3 - 2 * q); }; a = f(x) * f(y); }
+    const i = (y * N + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = 255; im.data[i + 3] = a * 255;
+  }
+  g.putImageData(im, 0, 0); return new THREE.CanvasTexture(c);
+}
+// A shading strip on a side wall: w along the hall, h tall; turn = 0 dark at the top, 1 bottom, 2 left, 3 right.
+function wallShade(parent, side, x, y, z, w, h, turn = 0) {
+  const g = new THREE.PlaneGeometry(w, h);          // w is the length of the dark edge, whichever way it is turned
+  g.rotateZ([0, Math.PI, Math.PI / 2, -Math.PI / 2][turn]);
+  const m = add(parent, g, M.aoEdge, x, y, z); m.rotation.y = -side * Math.PI / 2; m.renderOrder = 2; return m;
+}
+
+/* An acanthus leaf: broad and lobed, rising against the bell of a capital and curling out at the tip. */
+let _leaf = null;
+function acanthus() {
+  if (_leaf) return _leaf;
+  const nu = 8, nv = 11, pos = [], uv = [], idx = [];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const v = j / nv, u = i / nu * 2 - 1;
+    const lobes = 0.80 + 0.20 * Math.abs(Math.sin(v * Math.PI * 4.0)), w = 0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.18 + v * 0.80)), 0.65) * lobes;
+    const curl = Math.max(0, (v - 0.62) / 0.38), rib = Math.exp(-u * u * 18) * 0.05, flute = 0.022 * Math.cos(u * 15) * (1 - v * 0.5);
+    pos.push(u * w, v * (1 - 0.10 * curl) - 0.26 * curl * curl, 0.05 + 0.10 * v + 0.42 * curl * curl + rib + flute - 0.16 * u * u); uv.push(i / nu, v);
+  }
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i; idx.push(a, a + 1, a + nu + 2, a, a + nu + 2, a + nu + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return (_leaf = g);
+}
+// The scroll at a capital's corner.
+let _volute = null;
+function volute() {
+  if (_volute) return _volute;
+  const p = []; for (let i = 0; i <= 60; i++) { const t = i / 60, a = t * Math.PI * 4.2, r = 0.072 * Math.pow(1 - t, 0.8) + 0.008; p.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0.012 * t)); }
+  return (_volute = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p), 44, 0.011, 5));
+}
+/* Leaves and scrolls dressing a pilaster capital. Faces +z, centred, y = 0 at the bottom of the bell. */
+function dressCapital(w, h, mat) {
+  const g = new THREE.Group();
+  for (const [n, y, s, z] of [[3, h * 0.12, h * 0.84, 0.0], [4, 0, h * 0.56, 0.022]]) for (let i = 0; i < n; i++) {
+    const l = add(g, acanthus(), mat, ((i + 0.5) / n - 0.5) * w, y, z); l.scale.set(w / n * 1.12, s, s * 0.42);
+  }
+  for (const sx of [-1, 1]) { const v = add(g, volute(), mat, sx * (w / 2 - 0.005), h * 0.86, 0.075); v.scale.set(sx, 1, 1); add(g, new THREE.SphereGeometry(0.014, 10, 8), mat, sx * (w / 2 - 0.005), h * 0.86, 0.09); }
+  return g;
+}
+
+/* Brass nameplate under a painting, letters cut into it. */
+function namePlate(title, sub) {
+  const W = 640, H = 176, mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; };
+  const draw = (g, bg, ink) => {
+    g.fillStyle = bg; g.fillRect(0, 0, W, H); g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(14, 14, W - 28, H - 28);
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let fs = 62; do { g.font = `600 ${fs}px "Cormorant Garamond", "Times New Roman", serif`; fs -= 2; } while (g.measureText(title).width > W - 90 && fs > 20);
+    g.fillText(title, W / 2, sub ? 72 : 90);
+    if (sub) { let f2 = 31; do { g.font = `italic 500 ${f2}px "Cormorant Garamond", "Times New Roman", serif`; f2 -= 1; } while (g.measureText(sub).width > W - 80 && f2 > 12); g.fillText(sub, W / 2, 125); }
+    for (const x of [30, W - 30]) { g.beginPath(); g.arc(x, H / 2, 6, 0, 7); g.fill(); }
+  };
+  const [c1, g1] = mk(), [c2, g2] = mk(); draw(g1, '#c79c55', '#2c1c0a'); draw(g2, '#fff', '#000');
+  const m = M.engraved.clone(); m.map = new THREE.CanvasTexture(c1); m.map.encoding = THREE.sRGBEncoding; m.map.anisotropy = maxAniso; m.bumpMap = new THREE.CanvasTexture(c2); m.bumpScale = 0.0012;
+  const g = new THREE.Group(); add(g, new THREE.RoundedBoxGeometry(0.47, 0.136, 0.014, 2, 0.005), M.brass); add(g, new THREE.PlaneGeometry(0.45, 0.124), m, 0, 0, 0.0076); return g;
+}
+
 // Radial falloff used for light thrown on walls around candles.
 function glowSpot() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -539,6 +612,7 @@ function statueMaterial() {
 }
 
 /* ── Hall ── */
+const NICHE = { r: 0.95, h: 2.6, d: 0.62 };   // half-width, height to the springing, depth (metres)
 function buildHall(L) {
   L.sconces = [];
   const { hallW, wallH, vaultR, corniceH, corniceD, dadoH, pilW, pilD } = A;
@@ -548,10 +622,24 @@ function buildHall(L) {
 
   // Floor (+ mirror underneath on high quality)
   buildFloor(hall, hallW, len, 0, zc);
+  // Where the niches go: one opposite each painting, a pair in the entry bay.
+  const entryMid = (z0 + (-L.boundaries[0] / PX)) / 2, nicheZ = { '-1': [entryMid], '1': [entryMid] };
+  for (const st of L.stations) nicheZ[-st.side].push(-st.pos / PX);
   // Walls
   for (const side of [-1, 1]) {
-    const w = add(hall, new THREE.PlaneGeometry(len, wallH), wallMat(len, wallH), side * half, wallH / 2, zc);
+    // the wall, with an arched opening cut for every niche on this side
+    const ws = new THREE.Shape(); ws.moveTo(-len / 2, 0); ws.lineTo(len / 2, 0); ws.lineTo(len / 2, wallH); ws.lineTo(-len / 2, wallH); ws.lineTo(-len / 2, 0);
+    for (const nz of nicheZ[side]) { const c = side * (nz - zc), p = new THREE.Path(), R = NICHE.r, y0 = dadoH + 0.25; p.moveTo(c - R, y0); p.lineTo(c - R, y0 + NICHE.h); p.absarc(c, y0 + NICHE.h, R, Math.PI, 0, true); p.lineTo(c + R, y0); p.lineTo(c - R, y0); ws.holes.push(p); }
+    const w = add(hall, new THREE.ShapeGeometry(ws, 40), new THREE.MeshStandardMaterial({ map: tex('wall_marble.jpg', 0.5, 0.5), roughness: 0.38, envMapIntensity: 0.6 }), side * half, 0, zc);
     w.rotation.y = -side * Math.PI / 2;
+    wallShade(hall, side, side * (half - 0.004), wallH - 0.35, zc, len, 0.7, 0);                      // under the cornice
+    wallShade(hall, side, side * (half - 0.004), dadoH + 0.07 + 0.11, zc, len, 0.22, 1);              // above the dado rail
+    // dentils and a carved egg-and-dart band under the cornice
+    const dn = new THREE.BoxGeometry(0.085, 0.085, 0.075);
+    for (let z = z0 - 0.08; z > z1; z -= 0.15) add(hall, dn, M.plaster, side * (half - 0.13), wallH + 0.17, z);
+    const eg = new THREE.PlaneGeometry(len, 0.11); { const uv = eg.attributes.uv; for (let i = 0; i < uv.count; i++) { uv.setX(i, uv.getX(i) * len / 0.46); uv.setY(i, 0.56 + uv.getY(i) * 0.26); } }
+    const em = add(hall, eg, M.giltCarved, side * (half - 0.062), wallH - 0.075, zc); em.rotation.y = -side * Math.PI / 2;
+    add(hall, box(0.06, 0.13, len), M.goldSmooth, side * (half - 0.03), wallH - 0.075, zc);
     // Dado: black-and-gold Portoro panel, gilt rail, skirting
     add(hall, box(0.05, dadoH, len), new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', len / 2.2, dadoH / 2.2), roughness: 0.16, envMapIntensity: 0.9 }), side * (half - 0.025), dadoH / 2, zc);
     add(hall, box(0.09, 0.07, len), M.goldSmooth, side * (half - 0.045), dadoH + 0.035, zc);
@@ -583,7 +671,6 @@ function buildHall(L) {
   // Statues fill the niches in turn; past the last one, statues and urns alternate.
   const pick = (k) => k < STATUES.length ? STATUES[k] : (k % 2 ? null : STATUES[k % STATUES.length]);
   let niche = 0;
-  const entryMid = (z0 + (-L.boundaries[0] / PX)) / 2;
   buildNicheBay(hall, -1, entryMid, pick(niche++)); buildNicheBay(hall, 1, entryMid, pick(niche++));
   for (const st of L.stations) {
     const z = -st.pos / PX, side = st.side;
@@ -631,10 +718,13 @@ function buildPilasterPair(parent, z, springY) {
     // Capital: astragal, necking, echinus, gilt fillet, abacus.
     const cy = wallH - 0.57;
     add(parent, rb(pilW + 0.06, 0.06, pilD + 0.05, 0.028), M.goldSmooth, at(pilD + 0.05), cy, z);
-    add(parent, box(pilD + 0.02, 0.18, pilW + 0.02), M.carrara, at(pilD + 0.02), cy + 0.12, z);
-    add(parent, rb(pilW + 0.2, 0.14, pilD + 0.13, 0.065), M.carrara, at(pilD + 0.13), cy + 0.28, z);
+    add(parent, box(pilD + 0.02, 0.33, pilW + 0.02), M.carrara, at(pilD + 0.02), cy + 0.195, z);   // the bell the leaves grow up
     add(parent, box(pilD + 0.15, 0.025, pilW + 0.24), M.goldSmooth, at(pilD + 0.15), cy + 0.36, z);
     add(parent, box(pilD + 0.18, 0.14, pilW + 0.3), M.carrara, at(pilD + 0.18), cy + 0.445, z);
+    // Carved leaves and scrolls: a gilded Corinthian dressing over the bell
+    { const d = dressCapital(pilW + 0.03, 0.33, M.giltLeaf); d.position.set(side * (half - pilD - 0.018), cy + 0.03, z); d.rotation.y = -side * Math.PI / 2; parent.add(d); }
+    // shading where the pilaster meets the wall
+    for (const e of [-1, 1]) wallShade(parent, side, side * (half - 0.0035), 0.9 + wallH / 2 - 0.45, z + e * (pilW / 2 + 0.16), wallH - 0.95, 0.32, e * side > 0 ? 2 : 3);
     // Candle sconce on each pilaster, with the warm glow it throws on the marble.
     const sc = buildSconce(); sc.position.set(side * (half - pilD), 2.85, z); sc.rotation.y = -side * Math.PI / 2; parent.add(sc);
     const gl = add(parent, new THREE.PlaneGeometry(1.1, 1.45), M.glow, side * (half - pilD - 0.006), 3.05, z);
@@ -662,6 +752,9 @@ function buildDamaskBay(parent, side, z, bayLen) {
   add(parent, box(0.05, t, w + 2 * t), M.gold, side * (half - 0.025), yc - h / 2 - t / 2, z);
   add(parent, box(0.05, h, t), M.gold, side * (half - 0.025), yc, z + w / 2 + t / 2);
   add(parent, box(0.05, h, t), M.gold, side * (half - 0.025), yc, z - w / 2 - t / 2);
+  for (const [t2, yy, zz, ww, hh] of [[0, yc + h / 2 - 0.1, z, w, 0.2], [1, yc - h / 2 + 0.05, z, w, 0.1], [2, yc, z - side * (w / 2 - 0.06), h, 0.12], [3, yc, z + side * (w / 2 - 0.06), h, 0.12]]) wallShade(parent, side, side * (half - 0.0225), yy, zz, ww, hh, t2);
+  // raised gilt panel on the black marble below
+  { const rp = new THREE.Group(); for (const k of [-1, 0, 1]) add(rp, ringGeo(w / 3 - 0.16, 0.6, w / 3 - 0.215, 0.545, 0.012, 0.007), M.goldSmooth, k * w / 3, 0, 0); rp.position.set(side * (half - 0.05), 0.6, z); rp.rotation.y = -side * Math.PI / 2; parent.add(rp); }
   // spotlight housing on the cornice, aimed at the painting
   const hs = new THREE.Group();
   add(hs, new THREE.CylinderGeometry(0.07, 0.09, 0.22, 20), M.bronzeDark);
@@ -671,13 +764,27 @@ function buildDamaskBay(parent, side, z, bayLen) {
 
 function buildNicheBay(parent, side, z, statue) {
   const { hallW, dadoH } = A, half = hallW / 2;
-  // Arched panel of black-and-gold Portoro, framed in gilt.
-  const aw = 1.9, ah = 2.6, r = aw / 2;
-  const s = new THREE.Shape();
-  s.moveTo(-r, 0); s.lineTo(r, 0); s.lineTo(r, ah); s.absarc(0, ah, r, 0, Math.PI, false); s.lineTo(-r, 0);
-  const panel = new THREE.Mesh(new THREE.ShapeGeometry(s, 40), new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', 0.9, 1.6), roughness: 0.32, envMapIntensity: 0.9 }));
-  // ShapeGeometry UVs are in shape units; scale texture accordingly.
-  panel.position.set(side * (half - 0.012), dadoH + 0.25, z); panel.rotation.y = -side * Math.PI / 2; parent.add(panel);
+  // A true recess: a curved back in pale marble under a carved scallop shell, framed in gilt.
+  const r = NICHE.r, ah = NICHE.h, D = NICHE.d, y0 = dadoH + 0.25;
+  const panel = new THREE.Group(); panel.position.set(side * (half - 0.004), y0, z); panel.rotation.y = -side * Math.PI / 2; parent.add(panel);
+  const surf = (nu, nv, f, ao, su, sv) => {
+    const pos = [], uv = [], col = [], idx = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const u = i / nu, v = j / nv, q = f(u, v), k = ao(u, v); pos.push(...q); uv.push(u * su, v * sv); col.push(k, k * (0.93 + 0.07 * k), k * (0.84 + 0.16 * k)); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i; idx.push(a, a + nu + 2, a + 1, a, a + nu + 1, a + nu + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, M.niche); m.userData.noMerge = true; m.receiveShadow = true; panel.add(m); return m;
+  };
+  const dp = (u) => Math.sin(u * Math.PI);                                   // 0 at the wall, 1 at the back
+  surf(36, 14, (u, v) => [-Math.cos(u * Math.PI) * r, v * ah, -dp(u) * D], (u, v) => (0.98 - 0.50 * Math.pow(dp(u), 0.8)) * (0.52 + 0.48 * Math.min(1, v * 4)) * (1 - 0.16 * v), 1.1, 1.3);
+  surf(36, 5, (u, v) => [-Math.cos(u * Math.PI) * r * v, 0.002, -dp(u) * D * v], (u, v) => 0.62 - 0.3 * v * dp(u), 1, 0.4);
+  const F = 11;                                                              // flutes of the shell, fanning from the middle of the springing line
+  surf(132, 18, (u, v) => {
+    const th = u * Math.PI, e = v * Math.PI / 2, fl = Math.abs(Math.sin(u * Math.PI * F)), k = 1 - 0.085 * (1 - Math.pow(fl, 0.7)) * Math.min(1, v * 3) ;
+    return [-Math.cos(th) * r * Math.sin(e) * (0.985 + 0.015 * k), ah + Math.sin(th) * r * Math.sin(e) * (0.985 + 0.015 * k), -Math.cos(e) * D * 0.98 * k + (1 - k) * 0.9 * Math.sin(e)];
+  }, (u, v) => (0.50 + 0.46 * v) * (0.62 + 0.38 * Math.pow(Math.abs(Math.sin(u * Math.PI * F)), 0.55)), 2, 0.8);
+  add(panel, new THREE.SphereGeometry(0.11, 24, 14), M.goldSmooth, 0, ah + 0.01, -D * 0.93).scale.set(1.25, 0.8, 0.5);
+  { const pts = []; for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI; pts.push(new THREE.Vector3(-Math.cos(a) * r * 0.985, ah - 0.02, -Math.sin(a) * D * 0.97)); }
+    add(panel, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.022, 7), M.goldSmooth); }   // gilt string course where the shell springs
   const o = new THREE.Shape();
   const ro = r + 0.08;
   o.moveTo(-ro, 0); o.lineTo(ro, 0); o.lineTo(ro, ah); o.absarc(0, ah, ro, 0, Math.PI, false); o.lineTo(-ro, 0);
@@ -685,6 +792,8 @@ function buildNicheBay(parent, side, z, statue) {
   o.holes.push(hole);
   const rim = new THREE.Mesh(new THREE.ExtrudeGeometry(o, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2, curveSegments: 40 }), M.goldSmooth);
   rim.position.copy(panel.position); rim.rotation.copy(panel.rotation); parent.add(rim);
+  const key = add(panel, new THREE.RoundedBoxGeometry(0.2, 0.3, 0.13, 2, 0.02), M.carrara, 0, ah + r + 0.07, 0.05); key.scale.set(1, 1, 1);   // keystone
+  add(panel, box(2 * r + 0.3, 0.07, 0.12), M.carrara, 0, -0.045, 0.03);                                                               // sill
   // Plinth + urn in front.
   const px = side * (half - 0.75);
   const pl = buildPlinth(); pl.position.set(px, 0, z); parent.add(pl);
@@ -918,7 +1027,7 @@ const liveArts = [];   // animated paintings, ticked every frame
 function hangPainting(st, texture) {
   const half = A.hallW / 2;
   const img = texture.image;
-  const live = st.p.live && window.GalleryLiveArt ? GalleryLiveArt.create(st.p.live, { brightness: 0.82 }) : null;
+  const live = st.p.live && window.GalleryLiveArt ? GalleryLiveArt.create(st.p.live, { brightness: 0.82, low: Q.low }) : null;
   const ratio = live ? live.aspect : img ? img.width / img.height : 4 / 3;
   const maxW = 2.6, maxH = 1.95;
   const w = Math.min(maxW, maxH * ratio), h = w / ratio, F = 0.2;
@@ -937,6 +1046,14 @@ function hangPainting(st, texture) {
   hood.rotation.z = Math.PI / 2; hood.rotation.x = Math.PI / 2 + 0.5;
   for (const sx of [-1, 1]) add(g, new THREE.CylinderGeometry(0.048, 0.048, 0.006, 24), M.brass, sx * lw / 2, ly, 0.26).rotation.z = Math.PI / 2;
   add(g, box(lw * 0.97, 0.01, 0.035), M.lensSoft, 0, ly - 0.025, 0.27);
+  { // soft shadow the frame throws on the wallpaper; open in the middle so it can never lie over the canvas
+    const sw = w + 2 * F + 0.5, sh = h + 2 * F + 0.5, dy = 0.1, o = new THREE.Shape(), i = new THREE.Path(), a = w / 2 + 0.06, b = h / 2 + 0.06;
+    o.moveTo(-sw / 2, -sh / 2 - dy); o.lineTo(sw / 2, -sh / 2 - dy); o.lineTo(sw / 2, sh / 2 - dy); o.lineTo(-sw / 2, sh / 2 - dy); o.lineTo(-sw / 2, -sh / 2 - dy);
+    i.moveTo(-a, -b); i.lineTo(-a, b); i.lineTo(a, b); i.lineTo(a, -b); i.lineTo(-a, -b); o.holes.push(i);
+    const sg = new THREE.ShapeGeometry(o), p = sg.attributes.position, uv = sg.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / sw + 0.5, (p.getY(k) + dy) / sh + 0.5);
+    add(g, sg, M.aoBox, 0, 0, 0.0065).renderOrder = 2;
+  }
+  { const np = namePlate(st.p.title || '', st.p.plate || (live ? 'Alpine Year · living pixels' : st.p.kind || '')); np.position.set(0, -h / 2 - F - 0.17, 0.02); g.add(np); }
   g.position.set(st.side * (half - 0.03), A.eye + st.artYm, -st.pos / PX);
   g.rotation.y = -st.side * Math.PI / 2;
   scene.add(g);
@@ -1240,7 +1357,7 @@ function applyDaylight(force) {
 
 /* ── Post-processing: bloom, then tone-map + grade + vignette + grain ── */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, exposure: { value: 1.15 }, time: { value: 0 }, res: { value: new THREE.Vector2(1, 1) }, vignette: { value: 0.5 }, grain: { value: 0.028 }, fade: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, exposure: { value: 1.15 }, time: { value: 0 }, res: { value: new THREE.Vector2(1, 1) }, vignette: { value: 0.38 }, grain: { value: 0.028 }, fade: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float exposure, time, vignette, grain, fade; uniform vec2 res; varying vec2 vUv;
@@ -1253,9 +1370,10 @@ const GradeShader = {
       col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
       // warm, slightly golden grade; deeper, richer shadows
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, col * vec3(1.04, 1.0, 0.93), 0.45);
-      col = mix(vec3(l), col, 1.08);
-      col = col * col * (3.0 - 2.0 * col) * 0.25 + col * 0.75;
+      col = mix(col, col * vec3(1.03, 1.0, 0.95), 0.25);
+      col *= mix(vec3(0.965, 1.0, 1.05), vec3(1.0, 1.0, 0.99), smoothstep(0.0, 0.45, l));   // shadows lean cool, as skylight does, so the lamps read as warm
+      col = mix(vec3(l), col, 1.06);
+      col = col * col * (3.0 - 2.0 * col) * 0.42 + col * 0.58;
       float v = smoothstep(0.85, 0.2, length(d * vec2(1.0, 0.9)));
       col *= mix(1.0 - vignette, 1.0, v);
       float n = fract(sin(dot(vUv * res + fract(time) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
