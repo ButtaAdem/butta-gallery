@@ -1378,6 +1378,7 @@ function layFloor(name, geo, z, flip) {          // world position decides the t
 }
 function useBakedHall() {
   const H = GalleryHall; H.shadows = Q.shadows;
+  M.statue.envMapIntensity *= 1.4; M.carrara.envMapIntensity *= 1.4;          // statues and urns are not in the bake: the brighter room around them has to come from its reflection
   const gone = new Set(['shadow', 'glow', 'aoEdge', 'flute', 'giltLeaf', 'giltCarved']), out = [];
   for (const k in H.parts) for (const m of H.parts[k].meshes) gone.add(m.mat);
   for (const o of [L.finale.frame, L.finale.mesh]) o.traverse(q => { q.userData.keep = true; });
@@ -1400,13 +1401,13 @@ function useBakedHall() {
 let envAt = -1;
 function mixBaked(st, candle, sun) {
   const l = GalleryHall.light;
-  l.sky.value.setRGB(...st.sky).multiplyScalar(BAKE.sky); l.lamp.value.setRGB(...BAKE.tint).multiplyScalar(BAKE.lamp * candle ** 2); l.sun.value.copy(sun).multiplyScalar(st.sunI * BAKE.sun);
+  l.sky.value.setRGB(st.sky[0] * 0.93, st.sky[1], st.sky[2] * 1.12).multiplyScalar(BAKE.sky); l.lamp.value.setRGB(...BAKE.tint).multiplyScalar(BAKE.lamp * candle ** 2.4); l.sun.value.copy(sun).multiplyScalar(st.sunI * BAKE.sun);
   const Y = c => 0.3 * c.r + 0.5 * c.g + 0.2 * c.b;
   l.level.value = Math.max(0.02, (0.14 * Y(l.sky.value) + 0.22 * Y(l.lamp.value) + 0.02 * Y(l.sun.value)) * BAKE.open);
   const key = l.sky.value.r * 7 + l.sky.value.b * 3 + candle + l.sun.value.r;
   if (Math.abs(key - envAt) > 0.004) { envAt = key; scene.environment = GalleryHall.reflect(renderer); }
 }
-const BAKE = { sky: 0.55, lamp: 1.15, tint: [0.92, 1.12, 1.36], sun: 0.35, open: 0.8 };      // tint: the bake's lamps are a deep amber; this brings them back to candlelight
+const BAKE = { sky: 0.52, lamp: 1.15, tint: [0.92, 1.12, 1.36], sun: 0.35, open: 0.8 };      // tint: the bake's lamps are a deep amber; this brings them back to candlelight
 
 function applyDaylight(force) {
   const { d, preview } = localMoment();
@@ -1547,7 +1548,7 @@ function init(container, layout, onProgress) {
   const rtOpts = { type: canHalf ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat };
   let rt;
   if (renderer.capabilities.isWebGL2 && !Q.low) { rt = new THREE.WebGLMultisampleRenderTarget(innerWidth, innerHeight, rtOpts); rt.samples = 4; rt.stencilBuffer = true; }      // three r128 gives a multisampled buffer 16-bit depth unless it also has a stencil; 24 bits stop far surfaces flickering through each other
-  else rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, rtOpts);
+  else { rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, rtOpts); rt.stencilBuffer = true; }
   composer = new THREE.EffectComposer(renderer, rt);
   composer.addPass(new THREE.RenderPass(scene, camera));
   bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.55, 2.0);

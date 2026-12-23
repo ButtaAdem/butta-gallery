@@ -105,7 +105,7 @@ def coffers(P, r, phi, z0, z1, size):
                     for q in range(len(prof) - 1):
                         for t in range(m): t2 = (t + 1) % m; F.append((base + q * m + t, base + q * m + t2, base + (q + 1) * m + t2, base + (q + 1) * m + t))
                 # shallow and stepped, as in the painted original: border, ovolo, flat, cove, flat, bed
-                strips([(1, 0), (.82, 0), (.812, .016), (.785, .026), (.765, .030), (.755, .052), (.695, .057), (.64, .078), (.595, .087), (.545, .090), (.535, .108), (.50, .110), (.02, .112)], V, F)
+                strips([(1, 0), (.87, 0), (.832, 0), (.82, 0), (.812, .016), (.795, .0225), (.765, .030), (.755, .052), (.695, .057), (.64, .078), (.595, .087), (.565, .089), (.545, .090), (.535, .108), (.515, .1095), (.47, .110), (.27, .112), (.21, .112), (.02, .112)], V, F)
                 for k0, d0 in ((.815, -.002), (.545, .086)):
                     ring = [(k0 + .011, d0 + .008), (k0 + .006, d0 - .006), (k0 - .007, d0 - .006), (k0 - .013, d0 + .008)]; strips(ring, GV, GF)
                 # rosette: petals as little domed leaves round a button
@@ -216,7 +216,9 @@ def shaft(P, side, z, half, w, d, y0, y1, n):
     for j in range(len(ys) - 1):
         for i in range(m - 1): c = j * m + i; F.append((c, c + 1, c + m + 1, c + m))
     P.mesh('carraraTall', V, F, U, smooth=48, nm='flutes', kind='vx', face=wallside(side))
-    for s in (-1, 1): P.mesh('carraraTall', [(side * half, y0, z + s * w / 2), (side * (half - d), y0, z + s * w / 2), (side * (half - d), y1, z + s * w / 2), (side * half, y1, z + s * w / 2)], [(0, 1, 2, 3)], [(0, 0), (.4, 0), (.4, 1), (0, 1)], nm='shaftside', face=lambda c, s=s: (lambda q: Vector((0, 0, s))))
+    for s in (-1, 1):                                            # the sides share every point of the front's edge, so no pinholes open along it
+        V = [q for yy in ys for q in ((side * half, yy, z + s * w / 2), (side * (half - d), yy, z + s * w / 2))]; U = [q for yy in ys for q in ((0, (yy - y0) / (y1 - y0)), (.4, (yy - y0) / (y1 - y0)))]
+        P.mesh('carraraTall', V, [(2 * r, 2 * r + 1, 2 * r + 3, 2 * r + 2) for r in range(len(ys) - 1)], U, kind='vx', nm='shaftside', face=lambda c, s=s: (lambda q: Vector((0, 0, s))))
 
 def keystone(P, side, z, y):
     """Tapered voussoir with a leaf on its face."""
