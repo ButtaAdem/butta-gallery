@@ -1355,7 +1355,7 @@ const _c = new THREE.Color();
    here their plain marble and gilding is lifted out and the modelled, light-baked version set down in its stead. */
 let baked = false;
 const LITBYSTATUE = new Set(['floor', 'niche', 'carrara', 'portoroBlock', 'wall', 'paper', 'damask', 'dado', 'goldSmooth']);
-const HALL_SPEC = { gold: 0.95, goldSmooth: 0.95, giltCarved: 1.0, giltLeaf: 0.95, brass: 0.95, patina: 0.8, goldInlay: 0.9, bronzeDark: 0.8 };   // the panoramas are the real thing, so metal mirrors them one to one
+const HALL_SPEC = { gold: 1.7, goldSmooth: 1.7, giltCarved: 1.7, giltLeaf: 1.8, brass: 1.5, patina: 1.2, goldInlay: 1.4, bronzeDark: 0.8 };   // the panoramas are the real thing, so metal needs little help
 const hallMats = {}, tiny = [];             // tiny: carving too fine to make out in the polished floor, so the mirror skips it
 function hallMaterial(name) {
   if (hallMats[name]) return hallMats[name];
@@ -1400,13 +1400,13 @@ function useBakedHall() {
 let envAt = -1;
 function mixBaked(st, candle, sun) {
   const l = GalleryHall.light;
-  l.sky.value.setRGB(...st.sky).multiplyScalar(BAKE.sky); l.lamp.value.setScalar(BAKE.lamp * candle); l.sun.value.copy(sun).multiplyScalar(st.sunI * BAKE.sun);
+  l.sky.value.setRGB(...st.sky).multiplyScalar(BAKE.sky); l.lamp.value.setRGB(...BAKE.tint).multiplyScalar(BAKE.lamp * candle ** 2); l.sun.value.copy(sun).multiplyScalar(st.sunI * BAKE.sun);
   const Y = c => 0.3 * c.r + 0.5 * c.g + 0.2 * c.b;
   l.level.value = Math.max(0.02, (0.14 * Y(l.sky.value) + 0.22 * Y(l.lamp.value) + 0.02 * Y(l.sun.value)) * BAKE.open);
   const key = l.sky.value.r * 7 + l.sky.value.b * 3 + candle + l.sun.value.r;
   if (Math.abs(key - envAt) > 0.004) { envAt = key; scene.environment = GalleryHall.reflect(renderer); }
 }
-const BAKE = { sky: 2.4, lamp: 1.0, sun: 0.5, open: 0.8 };
+const BAKE = { sky: 0.55, lamp: 1.15, tint: [0.92, 1.12, 1.36], sun: 0.35, open: 0.8 };      // tint: the bake's lamps are a deep amber; this brings them back to candlelight
 
 function applyDaylight(force) {
   const { d, preview } = localMoment();
@@ -1546,7 +1546,7 @@ function init(container, layout, onProgress) {
   const canHalf = renderer.capabilities.isWebGL2 && (renderer.extensions.get('EXT_color_buffer_float') || renderer.extensions.get('EXT_color_buffer_half_float'));
   const rtOpts = { type: canHalf ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat };
   let rt;
-  if (renderer.capabilities.isWebGL2 && !Q.low) { rt = new THREE.WebGLMultisampleRenderTarget(innerWidth, innerHeight, rtOpts); rt.samples = 4; }
+  if (renderer.capabilities.isWebGL2 && !Q.low) { rt = new THREE.WebGLMultisampleRenderTarget(innerWidth, innerHeight, rtOpts); rt.samples = 4; rt.stencilBuffer = true; }      // three r128 gives a multisampled buffer 16-bit depth unless it also has a stencil; 24 bits stop far surfaces flickering through each other
   else rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, rtOpts);
   composer = new THREE.EffectComposer(renderer, rt);
   composer.addPass(new THREE.RenderPass(scene, camera));

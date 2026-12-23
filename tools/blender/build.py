@@ -37,7 +37,7 @@ def material(name):
 
 class Part:
     def __init__(s, name): s.name, s.obs = name, []
-    def mesh(s, mat, verts, faces, uvs=None, kind=None, smooth=40, bevel=0, weld=False, nm='', face=None, thin=1):
+    def mesh(s, mat, verts, faces, uvs=None, kind=None, smooth=40, bevel=0, weld=False, nm='', face=None, thin=1, long=0):
         """verts in site axes; uvs: one per vertex, or one per face corner"""
         me = bpy.data.meshes.new(nm or mat); me.from_pydata([(x, -z, y) for x, y, z in verts], [], faces)
         lay = me.uv_layers.new(name='UVMap')
@@ -64,7 +64,7 @@ class Part:
             bm.to_mesh(me); o = bpy.data.objects.new('t', me); bpy.context.collection.objects.link(o); q = o.modifiers.new('d', 'DECIMATE'); q.ratio = thin
             t = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o); bm.free(); bm = bmesh.new(); bm.from_mesh(t); me = t; me.materials.clear()
         if bevel:
-            es = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > .6]
+            es = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > .6 and (not long or abs(e.verts[0].co.y - e.verts[1].co.y) > long)]      # mouldings that run on into the next bay keep square ends
             bmesh.ops.bevel(bm, geom=es, offset=bevel, segments=1 if bevel == .008 else 2, profile=.5, affect='EDGES', clamp_overlap=True)
         for f in bm.faces: f.smooth = True
         for e in bm.edges: e.smooth = not (len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(smooth))
@@ -118,7 +118,7 @@ def coffers(P, r, phi, z0, z1, size):
                 for q in range(nr):
                     for t in range(nt): t2 = (t + 1) % nt; RF.append((b + q * nt + t, b + q * nt + t2, b + (q + 1) * nt + t2, b + (q + 1) * nt + t))
         axis = toward(lambda c: (0, SPR, c.z)); core = lambda c: lambda q: Vector((0, SPR, q.z)) - q
-        P.mesh('coffer', V, F, smooth=30, weld=True, face=lambda c: core(c)); P.mesh('goldSmooth', GV, GF, kind='vx', smooth=80, nm='fillet', face=lambda c: core(c)); P.mesh('goldSmooth', RV, RF, kind='vx', smooth=60, nm='rosette', face=lambda c: core(c))
+        P.mesh('coffer', V, F, kind='vx', smooth=30, weld=True, face=lambda c: core(c)); P.mesh('goldSmooth', GV, GF, kind='vx', smooth=80, nm='fillet', face=lambda c: core(c)); P.mesh('goldSmooth', RV, RF, kind='vx', smooth=60, nm='rosette', face=lambda c: core(c))
 
 def eggs(P, side, x, y, z0, z1, h=.115):
     """Egg-and-dart, carved: a half egg in a cup, a dart between."""
@@ -227,6 +227,24 @@ def keystone(P, side, z, y):
     P.mesh('carrara', V, F, [(v[2] - z + .5, v[1] - y + .5) for v in V], bevel=.006, nm='keystone', face=out_from(lambda c: (side * (HALF - .05), y, z)))
     lv, lf = leaf(.17, .25, .45); P.mesh('giltLeaf', [(side * (HALF - .100 - (.22 - p[1]) * -.0 - p[2] - .02), y + .10 - p[1] * .98, z + p[0]) for p in lv], lf, kind='vx', smooth=70, nm='keyleaf', face=wallside(side))
 
+def niche(P, side, zc, r=.95, ah=2.6, D=.62, y0=1.30, F=11):
+    """A curved recess under a scallop shell: eleven hollows fanning from the boss, a crisp ridge between each pair."""
+    put = lambda x, y, z: (side * (HALF - .004 - z), y0 + y, zc + side * x)
+    inw = lambda c: (lambda q: Vector((side * (HALF - .2), min(q.y, y0 + ah), zc)) - q)
+    P.grid('niche', 36, 14, lambda u, v: put(-cos(u * pi) * r, v * ah, -sin(u * pi) * D), lambda u, v: (u * 1.1, v * 1.3), kind='vx', nm='recess', smooth=60, face=inw)
+    P.grid('niche', 36, 5, lambda u, v: put(-cos(u * pi) * r * v, .002, -sin(u * pi) * D * v), lambda u, v: (u, v * .4), kind='vx', nm='nichefloor', smooth=60, face=lambda c: (lambda q: Vector((0, 1, 0))))
+    def shell(u, v):
+        th = u * pi; e = v * pi / 2; h = abs(sin(th * F)); g = 1 + .14 * h ** .75 * min(1, v * 2.2)
+        return put(-cos(th) * r * sin(e) * g, ah + sin(th) * r * sin(e) * g, -cos(e) * D * (1 + .16 * h ** .75 * min(1, v * 2.2)))
+    P.grid('niche', F * 10, 14, shell, lambda u, v: (u * 2, v * .8), kind='vx', nm='shell', smooth=34, face=inw)
+
+def rib(P, z, w=.62):
+    """The plain arch across the vault at every pair of pilasters: an even grid, so that light falls across it smoothly."""
+    a, b, q = VR + .02, VR - .33, w / 2 + .03; prof = [(a, -q), (a - .12, -q), (a - .24, -q), (b + .02, -q), (b, -q + .02)] + [(b, -q + .02 + (2 * q - .04) * t / 5) for t in range(1, 5)] + [(b, q - .02), (b + .02, q), (a - .24, q), (a - .12, q), (a, q)]
+    n = len(prof) - 1; f = lambda u, v: (cos(u * pi) * prof[round(v * n)][0], SPR + sin(u * pi) * prof[round(v * n)][0], z + prof[round(v * n)][1])
+    P.grid('plaster', 48, n, f, kind='vx', nm='rib', smooth=40, face=lambda c: (lambda p: Vector((0, SPR, z)) - p))
+    for s in (-1, 1): P.grid('plaster', 3, 5, lambda u, v: (s * (b + (a - b) * u), SPR, z - q + 2 * q * v), kind='vx', nm='ribfoot', face=lambda c: (lambda p: Vector((0, -1, 0))))
+
 # ---- read the blueprint, swap in the carved pieces ----
 SMALL = {'patina', 'etched', 'brass', 'velvet', 'rope', 'wax', 'niche'}
 def load(kind):
@@ -236,7 +254,8 @@ def load(kind):
         p, uv, mat = m['pos'], m['uv'], m['mat']; V = [tuple(p[i:i + 3]) for i in range(0, len(p), 3)]; n = len(V)
         lo = [min(v[k] for v in V) for k in range(3)]; hi = [max(v[k] for v in V) for k in range(3)]; dim = [hi[k] - lo[k] for k in range(3)]; mid = [(hi[k] + lo[k]) / 2 for k in range(3)]
         U = [(uv[i], uv[i + 1]) for i in range(0, 2 * n, 2)]
-        if mat in ('coffer', 'flute', 'giltLeaf'): continue
+        if mat in ('coffer', 'flute', 'giltLeaf', 'niche'): continue
+        if mat == 'plaster' and m['geo'] == 'ExtrudeGeometry' and dim[0] > 4: continue          # the arch, rebuilt below
         if mat == 'giltCarved' and dim[1] < .12 and dim[2] > 2: continue                       # the flat egg-and-dart strip
         if mat == 'carraraTall': 
             if kind == 'room' and dim[2] > .7: shaft(P, 1 if mid[0] > 0 else -1, mid[2], 5.7, .8, .3, lo[1] + .3, WH - .55, 6)
@@ -244,7 +263,7 @@ def load(kind):
             continue
         if mat == 'carrara' and m['geo'] != 'BoxGeometry' and abs(dim[1] - .3) < .02 and dim[2] < .25 and mid[1] > 3: keystone(P, 1 if mid[0] > 0 else -1, mid[2], mid[1]); continue
         if mat in ('wall', 'wall2'): U = [((v[2] if dim[0] < .01 else v[0]) / 2, v[1] / 2) for v in V]     # one even scale of marble on every wall
-        small = max(dim) < .7 and n / 3 > 60
+        small = max(dim) < .95 and n / 3 > 60
         arc = m['geo'] == 'TorusGeometry' or (m['geo'] == 'ExtrudeGeometry' and n / 3 > 200 and dim[1] > 1.5)       # arches: long curved ribbons waste a flat map
         turned = mat in ('goldSmooth', 'gold', 'brass', 'bronzeDark', 'wax') and m['geo'] in ('TubeGeometry', 'LatheGeometry', 'SphereGeometry', 'CylinderGeometry')      # no flat faces to unwrap
         thin = .45 if n / 3 > 250 and m['geo'] not in ('BoxGeometry', 'ShapeGeometry', 'PlaneGeometry') and mat not in ('niche', 'etched', 'plaster', 'medallion') and mat not in UNLIT else .6 if mat == 'velvet' and n / 3 > 5000 else 1
@@ -255,7 +274,7 @@ def load(kind):
         N = m['nor']; F = []; big = mat in ('wall', 'wall2') and max(dim) > 3
         for i in range(0, n, 3):                                                                 # mirrored pieces come with their faces inside out
             a, b, c = (Vector(V[i + q]) for q in range(3)); g = (b - a).cross(c - a); F.append((i, i + 1, i + 2) if sum(g[q] * (N[3 * i + q] + N[3 * i + 3 + q] + N[3 * i + 6 + q]) for q in range(3)) >= 0 else (i, i + 2, i + 1))
-        P.mesh(mat, V, F, [U[i] for f in F for i in f], kind='vx' if (small or dent or arc or turned or mat in SMALL) and mat not in UNLIT else None, weld=True, bevel=bev, thin=thin, smooth=36, face=(lambda c, x=mid[0], z=mid[2]: (lambda q: Vector((-x, 0, z)) - Vector((q.x, 0, q.z)))) if mat == 'niche' else None)
+        P.mesh(mat, V, F, [U[i] for f in F for i in f], kind='vx' if (small or dent or arc or turned or mat in SMALL) and mat not in UNLIT else None, weld=True, bevel=bev, thin=thin, long=.9 * dim[2] if dim[2] > 5 else 0, smooth=36, face=(lambda c, x=mid[0], z=mid[2]: (lambda q: Vector((-x, 0, z)) - Vector((q.x, 0, q.z)))) if mat == 'niche' else None)
         if big: cuts.append(P.obs[-1])
     # cut the walls along everything that hangs in front of them, so the hidden rectangles can be thrown away
     ys, zs, xs, hide = {1.05}, set(), set(), [((-99, 99), (-9, 1.05), (-99, 99), True)]
@@ -285,9 +304,9 @@ for k in ('entry', 'bay', 'room'):
         pil = [0] if k == 'bay' else []
     for z in pil:
         for s in (-1, 1): capital(P, s, z, HALF, PILW + .02, PILD + .02, WALLH - .57 + .03, .33)
-    if k != 'room':                                                                             # a lip where the shell of each niche springs, so no daylight shows through the joint
-        for s, zc in ([(-1, -L / 2)] if k == 'bay' else [(-1, L / 2), (1, L / 2)]):
-            P.grid('niche', 24, 1, lambda u, v: (s * (HALF - .004 + sin(u * pi) * .62 * (.93 + .08 * v)), 1.30 + 2.6, zc - cos(u * pi) * .95 * (.95 + .055 * v)), kind='vx', nm='lip', face=lambda c: (lambda q: Vector((0, -1, 0))))
+    if k != 'room':
+        for s, zc in ([(-1, -L / 2)] if k == 'bay' else [(-1, L / 2), (1, L / 2)]): niche(P, s, zc)
+    if k != 'entry': rib(P, 0)
     if k == 'entry':                                                                            # fielded panels on the doors
         for s in (-1, 1):
             for yy in (1.1, 2.9): 
@@ -322,7 +341,10 @@ for k in parts:
     for kind in ('lm', 'vx'):
         me = bpy.data.objects[f'{k}.{kind}'].data; bm = bmesh.new(); bm.from_mesh(me); dead = []
         wide = 5.7 if k == 'room' else HALF; spr, rad = (7.8, 5.3) if k == 'room' else (SPRING, VR)
+        spare = {i for i, m in enumerate(me.materials) if m.name in ('carraraTall', 'niche')}
         for f in bm.faces:
+            if f.material_index in spare: continue
+            if k != 'room' and abs(f.normal.y) > .99 and any(all(abs(-v.co.y - e) < 1e-3 for v in f.verts) for e in ((0,) if k == 'entry' else (0, -5.45454))): dead.append(f); continue      # the cut ends where one bay meets the next
             c = f.calc_center_median(); nm = f.normal; low = [abs(v.co.x) for v in f.verts]; rr = math.hypot(c.x, c.z - spr); up = c.z > spr
             if (min(low) > wide - 6e-4 and nm.x * c.x > 0 and abs(nm.x) > .5 and max(low) < wide + .05) or (c.z < 6e-4 and nm.z < -.5) or (up and rr > rad - .002 and (nm.x * c.x + nm.z * (c.z - spr)) / rr > .4): dead.append(f); continue      # backs on the wall, undersides on the floor, the outside of the vault
             pts = [c] + ([c.lerp(v.co, .85) for v in f.verts] if f.calc_area() > 2e-4 else []); seen = False

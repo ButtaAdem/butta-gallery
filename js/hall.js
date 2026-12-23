@@ -52,7 +52,7 @@ async function load(loader, low) {
 /* Swap a standard material's guessed ambient light for the computed one. The lamps' matt light is already in
    the bake, so live lights only add their shine; the one spotlight that follows you to a statue still lands in full. */
 const CH = THREE.ShaderChunk, opt = { shadows: true };
-function lit(mat, where, kind, matt) {
+function lit(mat, where, kind, matt, pool) {        // pool: how much of the picture spotlights' own matt light to add on top (the wallpaper right behind a painting)
   const place = where === 'room' ? 'room' : 'hall', top = parts[where].top, spec = mat.userData.spec == null ? 1 : mat.userData.spec;
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { cSky: light.sky, cLamp: light.lamp, cSun: light.sun, level: light.level, top: { value: new THREE.Vector3(top.sky, top.lamp, top.sun) } });
@@ -65,7 +65,7 @@ function lit(mat, where, kind, matt) {
     else begin = begin
       .replace(/#if \( NUM_DIR_LIGHTS > 0 \)[\s\S]*?(?=#if \( NUM_RECT_AREA_LIGHTS)/, '')
       .replace(/(pointLight, geometry, directLight \);[\s\S]*?)RE_Direct\( directLight, geometry, material, reflectedLight \);/, '$1 keep = reflectedLight.directDiffuse; RE_Direct( directLight, geometry, material, reflectedLight );\n#if UNROLLED_LOOP_INDEX != 0\n reflectedLight.directDiffuse = keep;\n#endif\n')
-      .replace(/(spotLight, geometry, directLight \);[\s\S]*?)RE_Direct\( directLight, geometry, material, reflectedLight \);/, '$1 keep = reflectedLight.directDiffuse; RE_Direct( directLight, geometry, material, reflectedLight );\n#if UNROLLED_LOOP_INDEX != STATUE_SPOT\n reflectedLight.directDiffuse = keep;\n#endif\n')
+      .replace(/(spotLight, geometry, directLight \);[\s\S]*?)RE_Direct\( directLight, geometry, material, reflectedLight \);/, `$1 keep = reflectedLight.directDiffuse; RE_Direct( directLight, geometry, material, reflectedLight );\n#if UNROLLED_LOOP_INDEX != STATUE_SPOT\n reflectedLight.directDiffuse = mix(keep, reflectedLight.directDiffuse, float(${pool || 0}));\n#endif\n`)
       .replace('IncidentLight directLight;', 'IncidentLight directLight; vec3 keep;');
     // three sorts shadow-casting lights to the front
     sh.fragmentShader = `#define STATUE_SPOT ${opt.shadows ? 0 : 3}\n` + 'uniform vec3 cSky, cLamp, cSun, top; uniform float level;\n' + (kind === 'lm' ? 'uniform sampler2D tSky, tLamp, tSun; varying vec2 vL;' : 'varying vec3 vSky, vLamp, vSunB;') + '\n' + sh.fragmentShader
@@ -75,11 +75,11 @@ function lit(mat, where, kind, matt) {
           vec3 baked = a * a * top.x * cSky + b * b * top.y * cLamp + c * c * top.z * cSun;
           irradiance = baked * PI; iblIrradiance = vec3(0.0);
           // reflections die away where little light reaches: nooks, undersides, behind the leaves
-          float open = clamp(dot(baked, vec3(0.3, 0.5, 0.2)) / level, 0.0, 1.0); open = ${(0.12).toFixed(2)} + 0.88 * sqrt(open);
+          float open = clamp(dot(baked, vec3(0.3, 0.5, 0.2)) / level, 0.0, 1.0); open = mix(mix(0.12, 0.4, metalnessFactor), 1.0, sqrt(open));
           radiance *= open * ${spec.toFixed(3)};
         }`);
   };
-  mat.customProgramCacheKey = () => ['hall', kind, matt ? 1 : 0, spec].join();
+  mat.customProgramCacheKey = () => ['hall', kind, matt ? 1 : 0, spec, pool || 0].join();
   users[place].push(mat);
   return mat;
 }
@@ -110,7 +110,7 @@ function build(where, make, z, flip, opt) {
   const grp = new THREE.Group(); grp.position.z = z; if (flip) grp.scale.x = -1;
   for (const m of parts[where].meshes) {
     let mat = make(m.mat), geo = m.geo;
-    if (m.kind !== 'un') { const key = where + m.kind + m.mat; mat = cache[key] || (cache[key] = lit(mat.clone(), where, m.kind, opt.matt.has(m.mat))); }
+    if (m.kind !== 'un') { const key = where + m.kind + m.mat; mat = cache[key] || (cache[key] = lit(mat.clone(), where, m.kind, opt.matt.has(m.mat), m.mat === 'paper' ? 0.4 : 0)); }
     if (m.mat === 'floor' || m.mat === 'band') { geo = geo.clone(); opt.floor(m.mat, geo, z, flip); }
     const o = new THREE.Mesh(geo, mat); o.name = m.mat; opt.dress(o, m); grp.add(o);
   }

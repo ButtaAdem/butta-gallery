@@ -28,6 +28,7 @@ LM = {}
 for p in PARTS:
     for w in RIGS:
         a = np.load(f'{BK}/{p}.{w}.lm.npy').astype(np.float32); hit = a[..., 3] > 0
+        core = ndimage.binary_erosion(hit); hit &= ~(hit & ~core & ndimage.binary_dilation(core, iterations=2))      # the outermost pixel of a piece often samples inside its neighbour: take the light from one further in
         d = np.maximum(denoise(fill(a[..., :3], hit)), 0); LM[p, w] = fill(d, hit)
 VX = {(p, w): np.maximum(np.load(f'{BK}/{p}.{w}.vx.npy').astype(np.float32)[:, :3], 0) for p in PARTS for w in RIGS}
 top = {w: float(max(np.percentile(LM[p, w], 99.7) for p in PARTS)) for w in RIGS}; print('brightest', top)
