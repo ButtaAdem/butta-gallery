@@ -85,6 +85,49 @@ function lit(mat, where, kind, matt, pool) {        // pool: how much of the pic
   return mat;
 }
 
+/* Sunshine through the glass, worked out for every point it lands on: follow the ray back up to the vault
+   and see which pane it came through. So it bends over mouldings and statues, gold flares and black marble stays black.
+   `box`: radius, springing height, near end and far end of each skylight; `half`: half-width of its glass. */
+const sun = { dir: { value: new THREE.Vector3(0, -1, 0) }, color: { value: new THREE.Color(0, 0, 0) }, box: { value: [new THREE.Vector4(1, 0, 0, 0), new THREE.Vector4(1, 0, 0, 0)] }, half: { value: new THREE.Vector2(1, 1) } };
+function sunny(mat) {
+  if (mat.userData.sunny || !mat.isMeshStandardMaterial) return mat;
+  mat.userData.sunny = true;
+  const before = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (sh, r) => {
+    before.call(mat, sh, r);
+    Object.assign(sh.uniforms, { sunDir: sun.dir, sunCol: sun.color, sunBox: sun.box, sunHalf: sun.half });
+    sh.vertexShader = 'varying vec3 vSunP;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      { vec4 q = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        q = instanceMatrix * q;
+      #endif
+        vSunP = (modelMatrix * q).xyz; }`);
+    sh.fragmentShader = `varying vec3 vSunP; uniform vec3 sunDir, sunCol; uniform vec4 sunBox[2]; uniform vec2 sunHalf;
+      float sunBars(float x, float start, float pitch, float w, float n) { float l = x - start - clamp(floor((x - start + 4.0) / pitch), 0.0, n - 1.0) * pitch; return smoothstep(-7.0, 7.0, l) * (1.0 - smoothstep(w - 7.0, w + 7.0, l)); }
+      float sunPane(vec3 p, vec4 b, float xw) {
+        vec2 c = vec2(p.x, p.y - b.y), u = -sunDir.xy; float a = dot(u, u), h = dot(c, u), q = dot(c, c) - b.x * b.x, disc = h * h - a * q;
+        if (disc <= 0.0 || (c.y > 0.0 && q > -0.1)) return 0.0;
+        float t = (sqrt(disc) - h) / max(a, 1e-4); vec3 g = p - sunDir * t;
+        float ax = (abs(g.x) - 0.3) / (xw - 0.3), z = (b.z - 0.6 - g.z) / 2.4, k = floor(z), az = (z - k) * 2.4 / 1.8;
+        if (t < 0.0 || g.y < b.y || ax < 0.0 || ax > 1.0 || az > 1.0 || k < 0.0 || b.z - 2.4 - 2.4 * k < b.w + 0.2) return 0.0;
+        return sunBars(ax * 256.0, 24.0, 54.0, 46.0, 4.0) * sunBars(az * 256.0, 28.0, 70.0, 60.0, 3.0);
+      }
+      ` + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        if (sunCol.r > 0.0) {
+          float pane = vSunP.z > sunBox[0].w ? sunPane(vSunP, sunBox[0], sunHalf.x) : sunPane(vSunP, sunBox[1], sunHalf.y);
+          if (pane > 0.0) {
+            IncidentLight ray; ray.color = sunCol * pane; ray.visible = true; ray.direction = normalize((viewMatrix * vec4(-sunDir, 0.0)).xyz);
+            vec3 shine = reflectedLight.directSpecular; reflectedLight.directSpecular = vec3(0.0);
+            RE_Direct(ray, geometry, material, reflectedLight);
+            reflectedLight.directSpecular = shine + min(reflectedLight.directSpecular, vec3(mix(0.35, 1.4, metalnessFactor)));
+          }
+        }`);
+  };
+  mat.customProgramCacheKey = () => key + '|sun';
+  mat.needsUpdate = true;
+  return mat;
+}
+
 /* What polished things mirror: three panoramas mixed like the light itself, refreshed when the hour moves on. */
 function reflect(renderer) {
   if (!probeRig) {
@@ -111,11 +154,11 @@ function build(where, make, z, flip, opt) {
   const grp = new THREE.Group(); grp.position.z = z; if (flip) grp.scale.x = -1;
   for (const m of parts[where].meshes) {
     let mat = make(m.mat), geo = m.geo;
-    if (m.kind !== 'un') { const key = where + m.kind + m.mat; mat = cache[key] || (cache[key] = lit(mat.clone(), where, m.kind, opt.matt.has(m.mat), m.mat === 'paper' ? 0.4 : 0)); }
+    if (m.kind !== 'un') { const key = where + m.kind + m.mat; mat = cache[key] || (cache[key] = sunny(lit(mat.clone(), where, m.kind, opt.matt.has(m.mat), m.mat === 'paper' ? 0.4 : 0))); }
     if (m.mat === 'floor' || m.mat === 'band') { geo = geo.clone(); opt.floor(m.mat, geo, z, flip); }
     const o = new THREE.Mesh(geo, mat); o.name = m.mat; opt.dress(o, m); grp.add(o);
   }
   return grp;
 }
-return { load, build, reflect, light, set shadows(v) { opt.shadows = v; }, get parts() { return parts; } };
+return { load, build, reflect, light, sun, sunny, set shadows(v) { opt.shadows = v; }, get parts() { return parts; } };
 })();

@@ -1319,6 +1319,7 @@ function rebuildBeams(dir) {
     const hz = new THREE.Vector2(dir.x, dir.z); const hl = hz.length() || 1;
     const el = Math.max(Math.asin(Math.min(1, dir.y)), 0.95);   // ≥ ~54°: low sun still reaches the floor
     const d = new THREE.Vector3(-dir.x / hl * Math.cos(el), -Math.sin(el), -dir.z / hl * Math.cos(el));
+    if (baked) { const s = GalleryHall.sun; s.dir.value.copy(d); skies.slice(0, 2).forEach((S, i) => { s.box.value[i].set(S.r, S.springY, S.z0, S.z1); s.half.value.setComponent(i, S.r * Math.sin(S.phi) - 0.15); }); }
     for (const S of skies) {
       const xw = S.r * Math.sin(S.phi) - 0.15;
       for (let z = S.z0 - 0.6; z - 1.8 > S.z1 + 0.2; z -= 2.4) for (const [xa, xb] of [[-xw, -0.3], [0.3, xw]]) {
@@ -1347,6 +1348,7 @@ function rebuildBeams(dir) {
   else { beamMesh.geometry.dispose(); beamMesh.geometry = mk(bp, bu); }
   if (!patchMesh) { patchMesh = new THREE.Mesh(mk(pp, pu), patchMat); patchMesh.renderOrder = 7; patchMesh.frustumCulled = false; scene.add(patchMesh); }
   else { patchMesh.geometry.dispose(); patchMesh.geometry = mk(pp, pu); }
+  patchMesh.visible = !baked;              // the modelled hall catches the sun itself (GalleryHall.sunny)
 }
 
 const _c = new THREE.Color();
@@ -1379,6 +1381,7 @@ function layFloor(name, geo, z, flip) {          // world position decides the t
 function useBakedHall() {
   const H = GalleryHall; H.shadows = Q.shadows;
   M.statue.envMapIntensity *= 1.4; M.carrara.envMapIntensity *= 1.4;          // statues and urns are not in the bake: the brighter room around them has to come from its reflection
+  for (const k in M) if (M[k].isMeshStandardMaterial && !M[k].transparent) H.sunny(M[k]);      // statues, urns and frames stand in the same sun
   const gone = new Set(['shadow', 'glow', 'aoEdge', 'flute', 'giltLeaf', 'giltCarved']), out = [];
   for (const k in H.parts) for (const m of H.parts[k].meshes) gone.add(m.mat);
   for (const o of [L.finale.frame, L.finale.mesh]) o.traverse(q => { q.userData.keep = true; });
@@ -1402,12 +1405,13 @@ let envAt = -1;
 function mixBaked(st, candle, sun) {
   const l = GalleryHall.light;
   l.sky.value.setRGB(st.sky[0] * 0.93, st.sky[1], st.sky[2] * 1.12).multiplyScalar(BAKE.sky); l.lamp.value.setRGB(...BAKE.tint).multiplyScalar(BAKE.lamp * candle ** 2.4); l.sun.value.copy(sun).multiplyScalar(st.sunI * BAKE.sun);
+  GalleryHall.sun.color.value.copy(sun).multiplyScalar(st.dir.y > 0.03 ? st.sunI * BAKE.ray : 0);
   const Y = c => 0.3 * c.r + 0.5 * c.g + 0.2 * c.b;
   l.level.value = Math.max(0.02, (0.14 * Y(l.sky.value) + 0.22 * Y(l.lamp.value) + 0.02 * Y(l.sun.value)) * BAKE.open);
   const key = l.sky.value.r * 7 + l.sky.value.b * 3 + candle + l.sun.value.r;
   if (Math.abs(key - envAt) > 0.004) { envAt = key; scene.environment = GalleryHall.reflect(renderer); }
 }
-const BAKE = { sky: 0.52, lamp: 1.15, tint: [0.92, 1.12, 1.36], sun: 0.35, open: 0.8 };      // tint: the bake's lamps are a deep amber; this brings them back to candlelight
+const BAKE = { sky: 0.52, lamp: 1.15, tint: [0.92, 1.12, 1.36], sun: 0.35, ray: 1.35, open: 0.8 };      // tint: the bake's lamps are a deep amber; this brings them back to candlelight
 
 function applyDaylight(force) {
   const { d, preview } = localMoment();
