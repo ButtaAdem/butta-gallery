@@ -92,7 +92,7 @@ To change a moulding or a lamp and rebuild (Blender as a Python module: `pip ins
 
 1. `python3 -m http.server 8765` and `node tools/blender/export.js OUT`: the blueprint, out of `js/scene.js`
 2. `python tools/blender/build.py OUT OUT/hall.blend`: carves it (open `hall.blend` in Blender to look around)
-3. `bash tools/blender/bake_all.sh python OUT/hall.blend OUT/light`: the light, half an hour on four cores
+3. `bash tools/blender/bake_all.sh python OUT/hall.blend OUT/light`: the light, about 45 minutes on four cores
 4. `python tools/blender/pack.py OUT/hall.blend OUT/light models/hall`: squeezes it all for the web
 
 `tools/blender/preview.py` renders any corner of it with any of the lights on.

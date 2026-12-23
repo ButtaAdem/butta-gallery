@@ -59,7 +59,7 @@ function lit(mat, where, kind, matt, pool) {        // pool: how much of the pic
     if (kind === 'lm') Object.assign(sh.uniforms, { tSky: { value: pictures[where + 'sky'] }, tLamp: { value: pictures[where + 'lamp'] }, tSun: { value: pictures[where + 'sun'] } });
     const at = kind === 'lm' ? 'attribute vec2 uv2; varying vec2 vL;' : 'attribute vec3 l_sky, l_lamp, l_sun; varying vec3 vSky, vLamp, vSunB;';
     sh.vertexShader = at + '\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (kind === 'lm' ? 'vL = uv2;' : 'vSky = l_sky; vLamp = l_lamp; vSunB = l_sun;'));
-    const get = kind === 'lm' ? 'vec3 a = texture2D(tSky, vL).rgb, b = texture2D(tLamp, vL).rgb, c = texture2D(tSun, vL).rgb;' : 'vec3 a = vSky, b = vLamp, c = vSunB;';
+    const get = kind === 'lm' ? 'vec3 a = texture2D(tSky, vL).rgb, b = texture2D(tLamp, vL).rgb, c = texture2D(tSun, vL).rgb;' : 'vec3 a = clamp(vSky, 0.0, 1.0), b = clamp(vLamp, 0.0, 1.0), c = clamp(vSunB, 0.0, 1.0);'      /* on slivers the chip extrapolates past the corners, which would sparkle */;
     let begin = CH.lights_fragment_begin;
     if (matt) begin = begin.replace(/#if \( NUM_POINT_LIGHTS > 0 \)[\s\S]*?(?=#if defined\( RE_IndirectDiffuse \))/, '');
     else begin = begin
@@ -76,6 +76,7 @@ function lit(mat, where, kind, matt, pool) {        // pool: how much of the pic
           irradiance = baked * PI; iblIrradiance = vec3(0.0);
           // reflections die away where little light reaches: nooks, undersides, behind the leaves
           float open = clamp(dot(baked, vec3(0.3, 0.5, 0.2)) / level, 0.0, 1.0); open = mix(mix(0.12, 0.4, metalnessFactor), 1.0, sqrt(open));
+          if (metalnessFactor < 0.5) radiance = min(radiance, vec3(1.6));                // stone never glints like metal
           radiance *= open * ${spec.toFixed(3)};
         }`);
   };
