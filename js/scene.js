@@ -111,9 +111,11 @@ function makeMaterials() {
   M.crystal = std({ color: 0xffffff, metalness: 0.2, roughness: 0.02, envMapIntensity: 4, emissive: 0x1a1006, transparent: true, opacity: 0.85 });
   M.shadow = new THREE.MeshBasicMaterial({ map: tex('shadow.png', 1, 1, false), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.55 });
   M.medallion = std({ map: tex('medallion.png', 1, 1), transparent: true, roughness: 0.12, envMapIntensity: 0.8, depthWrite: false });
+  for (const k in M) M[k].name = k;
 }
 
 /* ── Helpers ── */
+const named = (name, mat) => { mat.name = name; return mat; };
 const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
@@ -123,11 +125,11 @@ const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const WALL = { hall: { file: 'wallpaper.jpg', rw: 1.8, rh: 1.35 }, room: { file: 'damask.jpg', rw: 0.62, rh: 0.93 } };
 function panelMat(kind, w, h, env = 0.2) {
   const k = WALL[kind], t = tex(k.file, w / k.rw, h / k.rh);
-  const m = new THREE.MeshStandardMaterial({ map: t, roughness: kind === 'hall' ? 0.86 : 0.62, envMapIntensity: env });
+  const m = named('paper', new THREE.MeshStandardMaterial({ map: t, roughness: kind === 'hall' ? 0.86 : 0.62, envMapIntensity: env }));
   if (kind === 'hall') { m.bumpMap = tex(k.file, w / k.rw, h / k.rh, false); m.bumpScale = 0.0016; }   // printed ink raised a hair, like flock paper
   return m;
 }
-function wallMat(len, h) { return new THREE.MeshStandardMaterial({ map: tex('wall_marble.jpg', len / 2.0, h / 2.0), roughness: 0.38, envMapIntensity: 0.6 }); }
+function wallMat(len, h) { return named('wall', new THREE.MeshStandardMaterial({ map: tex('wall_marble.jpg', len / 2.0, h / 2.0), roughness: 0.38, envMapIntensity: 0.6 })); }
 
 // A rectangular ring (picture-frame moulding) as an extruded, bevelled shape.
 function ringGeo(ow, oh, iw, ih, depth, bevel) {
@@ -454,7 +456,7 @@ function glowSpot() {
 const skies = [];
 function buildSkyVault(parent, r, len, springY, zc, halfW, cofferSize, phi) {
   const arc = Math.PI / 2 - phi, n = Math.max(1, Math.round(arc * r / cofferSize));
-  const vm = new THREE.MeshStandardMaterial({ userData: { noShadow: true }, map: tex('coffer.jpg', n, len / cofferSize), normalMap: tex('coffer_n.jpg', n, len / cofferSize, false),
+  const vm = new THREE.MeshStandardMaterial({ name: 'coffer', userData: { noShadow: true }, map: tex('coffer.jpg', n, len / cofferSize), normalMap: tex('coffer_n.jpg', n, len / cofferSize, false),
     normalScale: new THREE.Vector2(-1.2, 1.2), roughness: 0.8, side: THREE.BackSide, envMapIntensity: 0.3 });
   for (const t0 of [Math.PI / 2, Math.PI + phi]) {
     const v = add(parent, new THREE.CylinderGeometry(r, r, len, Math.ceil(40 * arc / Math.PI) + 2, 1, true, t0, arc), vm, 0, springY, zc);
@@ -568,7 +570,7 @@ function placeStatue(parent, spec, x, y, z, yaw) {
     const cs = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), M.shadow.clone());
     cs.material.opacity = 0.85; cs.material.polygonOffset = true; cs.material.polygonOffsetFactor = -4; cs.material.polygonOffsetUnits = -4;
     cs.scale.set(Math.max(fw, fd) * 0.95, Math.max(fw, fd) * 0.95, 1); cs.rotation.x = -Math.PI / 2; cs.position.set(x, y + 0.003, z); cs.renderOrder = 3;
-    parent.add(cs);
+    cs.userData.keep = true; parent.add(cs);
     requestShadow();
     prewarm();
   }).catch(() => {});
@@ -645,25 +647,26 @@ function buildHall(L) {
   // Floor (+ mirror underneath on high quality)
   buildFloor(hall, hallW, len, 0, zc);
   // Where the niches go: one opposite each painting, a pair in the entry bay.
-  const entryMid = (z0 + (-L.boundaries[0] / PX)) / 2, nicheZ = { '-1': [entryMid], '1': [entryMid] };
+  const part = L.part, entry = !part || part === 'entry';
+  const entryMid = (z0 + (-L.boundaries[0] / PX)) / 2, nicheZ = { '-1': entry ? [entryMid] : [], '1': entry ? [entryMid] : [] };
   for (const st of L.stations) nicheZ[-st.side].push(-st.pos / PX);
   // Walls
   for (const side of [-1, 1]) {
     // the wall, with an arched opening cut for every niche on this side
     const ws = new THREE.Shape(); ws.moveTo(-len / 2, 0); ws.lineTo(len / 2, 0); ws.lineTo(len / 2, wallH); ws.lineTo(-len / 2, wallH); ws.lineTo(-len / 2, 0);
     for (const nz of nicheZ[side]) { const c = side * (nz - zc), p = new THREE.Path(), R = NICHE.r, y0 = dadoH + 0.25; p.moveTo(c - R, y0); p.lineTo(c - R, y0 + NICHE.h); p.absarc(c, y0 + NICHE.h, R, Math.PI, 0, true); p.lineTo(c + R, y0); p.lineTo(c - R, y0); ws.holes.push(p); }
-    const w = add(hall, new THREE.ShapeGeometry(ws, 40), new THREE.MeshStandardMaterial({ map: tex('wall_marble.jpg', 0.5, 0.5), roughness: 0.38, envMapIntensity: 0.6 }), side * half, 0, zc);
+    const w = add(hall, new THREE.ShapeGeometry(ws, 40), named('wall', new THREE.MeshStandardMaterial({ map: tex('wall_marble.jpg', 0.5, 0.5), roughness: 0.38, envMapIntensity: 0.6 })), side * half, 0, zc);
     w.rotation.y = -side * Math.PI / 2;
     wallShade(hall, side, side * (half - 0.004), wallH - 0.35, zc, len, 0.7, 0);                      // under the cornice
     wallShade(hall, side, side * (half - 0.004), dadoH + 0.07 + 0.11, zc, len, 0.22, 1);              // above the dado rail
     // dentils and a carved egg-and-dart band under the cornice
     const dn = new THREE.BoxGeometry(0.085, 0.085, 0.075);
-    for (let z = z0 - 0.08; z > z1; z -= 0.15) add(hall, dn, M.plaster, side * (half - 0.13), wallH + 0.17, z);
+    { const n = Math.round(len / 0.15); for (let i = 0, z = z0 - len / n / 2; i < n; i++, z -= len / n) add(hall, dn, M.plaster, side * (half - 0.13), wallH + 0.17, z); }
     const eg = new THREE.PlaneGeometry(len, 0.11); { const uv = eg.attributes.uv; for (let i = 0; i < uv.count; i++) { uv.setX(i, uv.getX(i) * len / 0.46); uv.setY(i, 0.56 + uv.getY(i) * 0.26); } }
     const em = add(hall, eg, M.giltCarved, side * (half - 0.062), wallH - 0.075, zc); em.rotation.y = -side * Math.PI / 2;
     add(hall, box(0.06, 0.13, len), M.goldSmooth, side * (half - 0.03), wallH - 0.075, zc);
     // Dado: black-and-gold Portoro panel, gilt rail, skirting
-    add(hall, box(0.05, dadoH, len), new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', len / 2.2, dadoH / 2.2), roughness: 0.16, envMapIntensity: 0.9 }), side * (half - 0.025), dadoH / 2, zc);
+    add(hall, box(0.05, dadoH, len), named('dado', new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', len / 2.2, dadoH / 2.2), roughness: 0.16, envMapIntensity: 0.9 })), side * (half - 0.025), dadoH / 2, zc);
     add(hall, box(0.09, 0.07, len), M.goldSmooth, side * (half - 0.045), dadoH + 0.035, zc);
     add(hall, box(0.09, 0.16, len), M.portoroBlock, side * (half - 0.045), 0.08, zc);
     // Cornice: extruded crown moulding along the wall, gilt fillet beneath.
@@ -687,31 +690,31 @@ function buildHall(L) {
   }
 
   // Bays: pilasters + transverse arches at each boundary.
-  for (const b of L.boundaries) buildPilasterPair(hall, -b / PX, springY);
+  if (part !== 'entry') for (const b of L.boundaries) buildPilasterPair(hall, -b / PX, springY);
 
   // Station bays: damask panel + painting on one side, niche with urn opposite.
   // Statues fill the niches in turn; past the last one, statues and urns alternate.
   const pick = (k) => k < STATUES.length ? STATUES[k] : (k % 2 ? null : STATUES[k % STATUES.length]);
   let niche = 0;
-  buildNicheBay(hall, -1, entryMid, pick(niche++)); buildNicheBay(hall, 1, entryMid, pick(niche++));
+  if (entry) { buildNicheBay(hall, -1, entryMid, part ? false : pick(niche++)); buildNicheBay(hall, 1, entryMid, part ? false : pick(niche++)); }
   for (const st of L.stations) {
     const z = -st.pos / PX, side = st.side;
     buildDamaskBay(hall, side, z, L.spacingM);
-    buildNicheBay(hall, -side, z, pick(niche++));
+    buildNicheBay(hall, -side, z, part ? false : pick(niche++));
   }
-  buildEntryWall(hall, z0, springY);
+  if (entry) buildEntryWall(hall, z0, springY);
 }
 
 function buildFloor(parent, w, len, x, zc) {
-  const fm = new THREE.MeshStandardMaterial({ map: tex('floor_marble.jpg', w / 2.4, len / 2.4), roughness: 0.14, envMapIntensity: 0.6 });
+  const fm = named('floor', new THREE.MeshStandardMaterial({ map: tex('floor_marble.jpg', w / 2.4, len / 2.4), roughness: 0.14, envMapIntensity: 0.6 }));
   if (Q.reflections) { fm.transparent = true; fm.opacity = 0.8; }
   floorMats.push(fm);
   const f = add(parent, new THREE.PlaneGeometry(w, len), fm, x, 0, zc);
   f.rotation.x = -Math.PI / 2; f.renderOrder = 1;
   // Black-and-gold border band along the walls.
   for (const s of [-1, 1]) {
-    const b = add(parent, new THREE.PlaneGeometry(0.42, len), new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', 0.2, len / 2.2), roughness: 0.12, envMapIntensity: 0.9,
-      transparent: Q.reflections, opacity: Q.reflections ? 0.86 : 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), x + s * (w / 2 - 0.21), 0.004, zc);
+    const b = add(parent, new THREE.PlaneGeometry(0.42, len), named('band', new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', 0.2, len / 2.2), roughness: 0.12, envMapIntensity: 0.9,
+      transparent: Q.reflections, opacity: Q.reflections ? 0.86 : 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })), x + s * (w / 2 - 0.21), 0.004, zc);
     b.rotation.x = -Math.PI / 2; b.renderOrder = 1;
     const g = add(parent, new THREE.PlaneGeometry(0.04, len), M.goldInlay, x + s * (w / 2 - 0.44), 0.008, zc);
     g.rotation.x = -Math.PI / 2;
@@ -819,8 +822,9 @@ function buildNicheBay(parent, side, z, statue) {
   // Plinth + urn in front.
   const px = side * (half - 0.75);
   const pl = buildPlinth(); pl.position.set(px, 0, z); parent.add(pl);
+  L.pedestals && L.pedestals.push([px, 1.19, z, -side * Math.PI / 2]);
   if (statue) placeStatue(parent, statue, px, 1.19, z, -side * Math.PI / 2);
-  else { const urn = buildUrn(); urn.position.set(px, 1.2, z); urn.scale.setScalar(1.15); parent.add(urn); }
+  else if (statue !== false) { const urn = buildUrn(); urn.traverse(o => { o.userData.keep = true; }); urn.position.set(px, 1.2, z); urn.scale.setScalar(1.15); parent.add(urn); }
   shadowDecal(parent, 1.3, 1.3, px, z, 0.7);
 }
 
@@ -852,14 +856,14 @@ function buildRoom(L, finaleTex) {
   for (const side of [-1, 1]) {
     const w = add(g, new THREE.PlaneGeometry(R.len, R.wallH), wallMat(R.len, R.wallH), side * half, R.wallH / 2, zc);
     w.rotation.y = -side * Math.PI / 2;
-    add(g, box(0.05, A.dadoH, R.len), new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', R.len / 2.2, A.dadoH / 2.2), roughness: 0.16, envMapIntensity: 0.9 }), side * (half - 0.025), A.dadoH / 2, zc);
+    add(g, box(0.05, A.dadoH, R.len), named('dado', new THREE.MeshStandardMaterial({ map: tex('portoro.jpg', R.len / 2.2, A.dadoH / 2.2), roughness: 0.16, envMapIntensity: 0.9 })), side * (half - 0.025), A.dadoH / 2, zc);
     add(g, box(0.09, 0.07, R.len), M.goldSmooth, side * (half - 0.045), A.dadoH + 0.035, zc);
     // tall damask panels between pilasters, each with a pair of sconces
     const nb = 3, bl = R.len / nb;
     for (let k = 0; k < nb; k++) {
       const bz = z0 - bl * (k + 0.5);
       const pw = bl - 1.2, ph = R.wallH - A.dadoH - 1.1, py = A.dadoH + 0.35 + ph / 2;
-      add(g, box(0.02, ph, pw), new THREE.MeshStandardMaterial({ map: tex('damask.jpg', pw / 0.62, ph / 0.93), roughness: 0.62, envMapIntensity: 0.2 }), side * (half - 0.01), py, bz);
+      add(g, box(0.02, ph, pw), named('damask', new THREE.MeshStandardMaterial({ map: tex('damask.jpg', pw / 0.62, ph / 0.93), roughness: 0.62, envMapIntensity: 0.2 })), side * (half - 0.01), py, bz);
       for (const [dy, dz, ww, hh] of [[ph / 2 + 0.04, 0, 0.05, pw + 0.16], [-ph / 2 - 0.04, 0, 0.05, pw + 0.16]]) add(g, box(0.05, 0.08, hh), M.gold, side * (half - 0.025), py + dy, bz);
       for (const dz of [pw / 2 + 0.04, -pw / 2 - 0.04]) add(g, box(0.05, ph, 0.08), M.gold, side * (half - 0.025), py, bz + dz);
       for (const dz of [-pw / 3, pw / 3]) {
@@ -900,7 +904,7 @@ function buildRoom(L, finaleTex) {
     }
     return new THREE.ShapeGeometry(s, 48);
   };
-  const fw = add(g, lunette(true), wallMat(R.w, 13), 0, 0, z0); fw.rotation.y = Math.PI; fw.material.side = THREE.DoubleSide;
+  const fw = add(g, lunette(true), wallMat(R.w, 13), 0, 0, z0); fw.rotation.y = Math.PI; fw.material.side = THREE.DoubleSide; fw.material.name = 'wall2';
   // gilt archivolt around the opening
   const arch = add(g, new THREE.TorusGeometry(A.vaultR + 0.12, 0.09, 10, 64, Math.PI), M.goldSmooth, 0, A.wallH + A.corniceH, z0 - 0.02);
   for (const s of [-1, 1]) add(g, box(0.26, A.wallH + A.corniceH, 0.16), M.goldSmooth, s * (A.hallW / 2 + 0.1), (A.wallH + A.corniceH) / 2, z0 - 0.04);
@@ -915,7 +919,7 @@ function buildRoom(L, finaleTex) {
   {
     const vx = -3.3, vz = z0 - 3.2;
     const ped = buildPlinth(); ped.position.set(vx, 0, vz); ped.scale.set(1.25, 0.85, 1.25); g.add(ped);
-    placeStatue(g, { file: 'venus', h: 1.45, yaw: Math.PI }, vx, 0.99, vz, 3 * Math.PI / 4);
+    if (!L.part) placeStatue(g, { file: 'venus', h: 1.45, yaw: Math.PI }, vx, 0.99, vz, 3 * Math.PI / 4);
     shadowDecal(g, 1.7, 1.7, vx, vz, 0.7);
   }
   // Brass stanchions and a velvet rope keeping visitors back from the final piece.
@@ -936,7 +940,7 @@ function buildRoom(L, finaleTex) {
   // Crimson damask hanging behind the finale painting, framed in gilt.
   {
     const bw = 8.2, bh = 5.6, by = A.finaleArt.cy;
-    add(g, box(bw, bh, 0.02), new THREE.MeshStandardMaterial({ map: tex('damask.jpg', bw / 0.62, bh / 0.93), roughness: 0.62, envMapIntensity: 0.3 }), 0, by, z1 + 0.01);
+    add(g, box(bw, bh, 0.02), named('damask', new THREE.MeshStandardMaterial({ map: tex('damask.jpg', bw / 0.62, bh / 0.93), roughness: 0.62, envMapIntensity: 0.3 })), 0, by, z1 + 0.01);
     for (const sy of [-1, 1]) add(g, box(bw + 0.24, 0.12, 0.06), M.gold, 0, by + sy * (bh / 2 + 0.06), z1 + 0.03);
     for (const sx of [-1, 1]) add(g, box(0.12, bh, 0.06), M.gold, sx * (bw / 2 + 0.06), by, z1 + 0.03);
   }
@@ -952,7 +956,7 @@ function buildRoom(L, finaleTex) {
   { const px = new THREE.Group(); px.position.set(0, fa.cy, z1); g.add(px); addProxy(px, fw2 + 0.72, fh2 + 0.72, 0.15, L.finale); }
   // picture light above it
   const pl = add(g, new THREE.CylinderGeometry(0.06, 0.06, fw2 * 0.6, 20), M.brass, 0, fa.cy + fh2 / 2 + 0.62, z1 + 0.32); pl.rotation.z = Math.PI / 2;
-  add(g, box(fw2 * 0.58, 0.02, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 1.05, 0.8) }), 0, fa.cy + fh2 / 2 + 0.57, z1 + 0.34);
+  add(g, box(fw2 * 0.58, 0.02, 0.04), named('lampStrip', new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 1.05, 0.8) })), 0, fa.cy + fh2 / 2 + 0.57, z1 + 0.34);
 
   // Deep-buttoned velvet bench: tufted top with a rolled edge, carved gilt apron, turned legs.
   const bench = new THREE.Group();
@@ -1046,6 +1050,14 @@ function buildRoom(L, finaleTex) {
 
 /* ── Paintings in the hall ── */
 const liveArts = [];   // animated paintings, ticked every frame
+// The soft shadow a frame throws on the wall behind it; open in the middle so it can never lie over the canvas.
+function frameShadow(g, w, h, F, z) {
+  const sw = w + 2 * F + 0.5, sh = h + 2 * F + 0.5, dy = 0.1, o = new THREE.Shape(), i = new THREE.Path(), a = w / 2 + 0.06, b = h / 2 + 0.06;
+  o.moveTo(-sw / 2, -sh / 2 - dy); o.lineTo(sw / 2, -sh / 2 - dy); o.lineTo(sw / 2, sh / 2 - dy); o.lineTo(-sw / 2, sh / 2 - dy); o.lineTo(-sw / 2, -sh / 2 - dy);
+  i.moveTo(-a, -b); i.lineTo(-a, b); i.lineTo(a, b); i.lineTo(a, -b); i.lineTo(-a, -b); o.holes.push(i);
+  const sg = new THREE.ShapeGeometry(o), p = sg.attributes.position, uv = sg.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / sw + 0.5, (p.getY(k) + dy) / sh + 0.5);
+  add(g, sg, M.aoBox, 0, 0, z).renderOrder = 2;
+}
 function hangPainting(st, texture) {
   const half = A.hallW / 2;
   const img = texture.image;
@@ -1069,13 +1081,7 @@ function hangPainting(st, texture) {
   hood.rotation.z = Math.PI / 2; hood.rotation.x = Math.PI / 2 + 0.5;
   for (const sx of [-1, 1]) add(g, new THREE.CylinderGeometry(0.048, 0.048, 0.006, 24), M.brass, sx * lw / 2, ly, 0.26).rotation.z = Math.PI / 2;
   add(g, box(lw * 0.97, 0.01, 0.035), M.lensSoft, 0, ly - 0.025, 0.27);
-  { // soft shadow the frame throws on the wallpaper; open in the middle so it can never lie over the canvas
-    const sw = w + 2 * F + 0.5, sh = h + 2 * F + 0.5, dy = 0.1, o = new THREE.Shape(), i = new THREE.Path(), a = w / 2 + 0.06, b = h / 2 + 0.06;
-    o.moveTo(-sw / 2, -sh / 2 - dy); o.lineTo(sw / 2, -sh / 2 - dy); o.lineTo(sw / 2, sh / 2 - dy); o.lineTo(-sw / 2, sh / 2 - dy); o.lineTo(-sw / 2, -sh / 2 - dy);
-    i.moveTo(-a, -b); i.lineTo(-a, b); i.lineTo(a, b); i.lineTo(a, -b); i.lineTo(-a, -b); o.holes.push(i);
-    const sg = new THREE.ShapeGeometry(o), p = sg.attributes.position, uv = sg.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / sw + 0.5, (p.getY(k) + dy) / sh + 0.5);
-    add(g, sg, M.aoBox, 0, 0, 0.0065).renderOrder = 2;
-  }
+  frameShadow(g, w, h, F, 0.0065);
   { const np = namePlate(st.p.title || '', st.p.plate || ''); np.position.set(0, -h / 2 - F - 0.17, 0.02); g.add(np); }
   g.position.set(st.side * (half - 0.03), A.eye + st.artYm, -st.pos / PX);
   g.rotation.y = -st.side * Math.PI / 2;
@@ -1344,6 +1350,63 @@ function rebuildBeams(dir) {
 }
 
 const _c = new THREE.Color();
+/* ── The hall from Blender ──
+   buildHall and buildRoom have just run, so the lamps, statues, urns, skylights and click targets are all in place;
+   here their plain marble and gilding is lifted out and the modelled, light-baked version set down in its stead. */
+let baked = false;
+const LITBYSTATUE = new Set(['floor', 'niche', 'carrara', 'portoroBlock', 'wall', 'paper', 'damask', 'dado', 'goldSmooth']);
+const HALL_SPEC = { gold: 0.95, goldSmooth: 0.95, giltCarved: 1.0, giltLeaf: 0.95, brass: 0.95, patina: 0.8, goldInlay: 0.9, bronzeDark: 0.8 };   // the panoramas are the real thing, so metal mirrors them one to one
+const hallMats = {};
+function hallMaterial(name) {
+  if (hallMats[name]) return hallMats[name];
+  const std = (o) => new THREE.MeshStandardMaterial(o), glide = Q.reflections;
+  const own = {
+    wall: () => std({ map: tex('wall_marble.jpg'), roughness: 0.34 }), wall2: () => std({ map: tex('wall_marble.jpg'), roughness: 0.34, side: THREE.DoubleSide }),
+    dado: () => std({ map: tex('portoro.jpg'), roughness: 0.16 }), coffer: () => std({ color: 0xe9dcc4, roughness: 0.85 }),
+    paper: () => std({ map: tex(WALL.hall.file), bumpMap: tex(WALL.hall.file, 1, 1, false), bumpScale: 0.0016, roughness: 0.86 }), damask: () => std({ map: tex('damask.jpg'), roughness: 0.62 }),
+    floor: () => std({ map: tex('floor_marble.jpg'), roughness: 0.14, transparent: glide, opacity: glide ? 0.8 : 1 }),
+    band: () => std({ map: tex('portoro.jpg'), roughness: 0.12, transparent: glide, opacity: glide ? 0.86 : 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    lampStrip: () => new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 1.05, 0.8) }),
+  }[name];
+  const m = own ? own() : M[name].isMeshBasicMaterial ? M[name] : M[name].clone();
+  m.name = name; if (m.isMeshStandardMaterial) { m.vertexColors = false; m.envMapIntensity = HALL_SPEC[name] || 1; }
+  return (hallMats[name] = m);
+}
+function layFloor(name, geo, z, flip) {          // world position decides the tile, so the pattern runs unbroken from the doors to the arch
+  const p = geo.attributes.position, uv = geo.attributes.uv = geo.attributes.uv.clone(), room = z <= L.hallEndZ + 1e-6, w = room ? A.room.w : A.hallW, from = room ? L.hallEndZ : L.entryZ;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) * (flip ? -1 : 1), wz = p.getZ(i) + z; if (name === 'floor') uv.setXY(i, (x + w / 2) / 2.4, (from - wz) / 2.4); else uv.setY(i, (from - wz) / 2.2); }
+}
+function useBakedHall() {
+  const H = GalleryHall; H.shadows = Q.shadows;
+  const gone = new Set(['shadow', 'glow', 'aoEdge']), out = [];
+  for (const k in H.parts) for (const m of H.parts[k].meshes) gone.add(m.mat);
+  for (const o of [L.finale.frame, L.finale.mesh]) o.traverse(q => { q.userData.keep = true; });
+  for (const g of [L.hallGroup, L.roomGroup]) g.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.keep && (gone.has(o.material.name) || coveMats.includes(o.material))) out.push(o); });
+  for (const o of out) { o.parent.remove(o); o.geometry.dispose(); }
+  floorMats.length = 0;
+  const opt = { matt: new Set(['coffer', 'plaster', 'paint']), floor: layFloor, dress(o, m) {
+    o.matrixAutoUpdate = false; o.userData.noMerge = true;
+    if (m.mat === 'floor' || m.mat === 'band') { o.renderOrder = 1; if (!floorMats.includes(o.material)) floorMats.push(o.material); }
+    if (m.mat === 'medallion') o.renderOrder = 2;
+  } };
+  L.baked = [H.build('entry', hallMaterial, -L.boundaries[0] / PX, false, opt), ...L.stations.map((st, k) => H.build('bay', hallMaterial, -L.boundaries[k] / PX, st.side < 0, opt)), H.build('room', hallMaterial, L.hallEndZ, false, opt)];
+  for (const b of L.baked) scene.add(b);
+  { const f = L.finale, g = new THREE.Group(); g.position.copy(f.mesh.position); L.roomGroup.add(g); frameShadow(g, f.w / PX - 0.72, f.h / PX - 0.72, 0.36, L.hallEndZ - A.room.len + 0.0235 - g.position.z); }
+  for (const s of [...spotPool, finaleSpot]) s.castShadow = false;      // their shadows are in the bake; only the statue's moves
+}
+
+// How strongly each baked light shines at this hour. The bake was made with glass of brightness 1, so its colour goes straight in.
+let envAt = -1;
+function mixBaked(st, candle, sun) {
+  const l = GalleryHall.light;
+  l.sky.value.setRGB(...st.sky).multiplyScalar(BAKE.sky); l.lamp.value.setScalar(BAKE.lamp * candle); l.sun.value.copy(sun).multiplyScalar(st.sunI * BAKE.sun);
+  const Y = c => 0.3 * c.r + 0.5 * c.g + 0.2 * c.b;
+  l.level.value = Math.max(0.02, (0.14 * Y(l.sky.value) + 0.22 * Y(l.lamp.value) + 0.02 * Y(l.sun.value)) * BAKE.open);
+  const key = l.sky.value.r * 7 + l.sky.value.b * 3 + candle + l.sun.value.r;
+  if (Math.abs(key - envAt) > 0.004) { envAt = key; scene.environment = GalleryHall.reflect(renderer); }
+}
+const BAKE = { sky: 2.4, lamp: 1.0, sun: 0.5, open: 0.8 };
+
 function applyDaylight(force) {
   const { d, preview } = localMoment();
   const wt = wallTime(d), h = wt.h + wt.m / 60;
@@ -1363,6 +1426,7 @@ function applyDaylight(force) {
   const candle = 0.45 + 0.55 * st.night;
   M.glow.color.setRGB(0.3 * candle, 0.17 * candle, 0.075 * candle);
   for (const m of coveMats) m.color.setScalar(0.35 + 0.65 * st.night);
+  if (baked) mixBaked(st, candle, _c);
   for (const p of fillPool) p.intensity = 7 * candle;
   scene.fog.color.setRGB(0.11 + st.fill * 0.12, 0.07 + st.fill * 0.1, 0.045 + st.fill * 0.08);
   grade.uniforms.exposure.value = 1.15 * (1 - 0.3 * Math.max(0, st.night - 0.5) * 2);
@@ -1437,6 +1501,10 @@ function init(container, layout, onProgress) {
 
   loadMgr.onProgress = (url, n, total) => onProgress && onProgress(n / total);
   makeMaterials();
+  // The Blender hall (js/hall.js). ?procedural, an old browser or a failed download gives the hall drawn by this file alone.
+  const plain = /[?&]procedural/.test(location.search) || !window.GalleryHall;
+  if (!plain) loadMgr.itemStart('hall');
+  const hallReady = plain ? Promise.resolve(false) : GalleryHall.load(texLoader, Q.low).then(() => true, e => { console.warn('Showing the plain hall:', e.message); return false; }).then(ok => { loadMgr.itemEnd('hall'); return ok; });
 
   // Paintings: load each cover, hang it when it arrives.
   for (const st of L.stations) {
@@ -1444,19 +1512,20 @@ function init(container, layout, onProgress) {
     texLoader.load(st.p.cover || 'tex/finale.jpg', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = maxAniso; hangPainting(st, t); },
       undefined, () => hangPainting(st, placeholderTexture(st.p)));
   }
-  buildHall(L);
-  const finaleTex = texLoader.load(L.finale.p.cover || 'tex/finale.jpg', t => {
+  hallReady.then(ok => { baked = ok; buildHall(L); texLoader.load(L.finale.p.cover || 'tex/finale.jpg', t => {
     t.encoding = THREE.sRGBEncoding; t.anisotropy = maxAniso;
     const room = buildRoom(L, t); buildLights(L, room);
+    if (baked) useBakedHall();
     mergeStatic(L.hallGroup); mergeStatic(L.roomGroup); mergeStatic(L.chandelier, false); mergeStatic(L.bench, false);
     instanceFlames();
     // ceilings, vaults and cornices never sit in a frame/statue/bench shadow: skip the shadow lookups there
     for (const grp of [L.hallGroup, L.roomGroup]) grp.traverse(o => { if (o.isMesh && o.material.blending !== THREE.AdditiveBlending) o.receiveShadow = !o.material.userData.noShadow && o.position.y < 6.2; });
+    if (baked) for (const b of L.baked) b.traverse(o => { if (o.isMesh) o.receiveShadow = LITBYSTATUE.has(o.name); });
     renderer.shadowMap.needsUpdate = true;
     applyDaylight(true);
     prewarm();                                    // compile shaders and upload textures now, not on the first steps
     ready = true;
-  });
+  }); });
 
   if (Q.reflections) {
     const total = (L.entryZ - L.hallEndZ) + A.room.len;
@@ -1706,6 +1775,32 @@ function stats() {
   return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, meshes, programs: renderer.info.programs.length };
 }
 
-if (/[?&]debug/.test(location.search)) window.__dbg = { M, get grade() { return grade; } };
-return { init, render, pick, setHover, stats, A, PX, Q, get ready() { return ready; } };
+/* For tools/blender: the hall in pieces, as plain numbers. Every surface carries the name of its material;
+   painted-on shadows and glows are left out, because Blender computes the real ones. */
+function exportPart(kind) {
+  const b = L.boundaries, sp = b[1] - b[0], keepSky = skies.length, keepCove = coveMats.length;
+  const P = { ...L, part: kind, pedestals: [], sconces: [] };
+  if (kind === 'entry') Object.assign(P, { entryZ: sp / PX, hallEndZ: 0, boundaries: [0], stations: [] });
+  else Object.assign(P, { entryZ: 0, hallEndZ: -sp / PX, boundaries: [0], stations: [{ side: 1, pos: sp / 2 }] });
+  let root;
+  if (kind === 'room') {
+    Object.assign(P, { hallEndZ: 0, benchZ: L.benchZ - L.hallEndZ, finale: { p: {} } });
+    buildRoom(P, { image: null }); root = P.roomGroup; buildPilasterPair(root, 0, A.wallH + A.corniceH);
+    for (const o of [P.finale.mesh, P.finale.frame]) o.parent.remove(o);
+  } else { P.pedestals = []; const was = L; L = P; buildHall(P); L = was; root = P.hallGroup; }
+  skies.length = keepSky; coveMats.length = keepCove;
+  scene.remove(root); root.updateMatrixWorld(true);
+  const out = [];
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || !o.material.name || ['aoEdge', 'aoBox', 'shadow', 'glow', 'flame'].includes(o.material.name) || o.material.blending === THREE.AdditiveBlending) return;
+    const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld), t = o.material.map || o.material.bumpMap, own = !M[o.material.name];
+    const uv = g.attributes.uv ? Array.from(g.attributes.uv.array) : new Array(g.attributes.position.count * 2).fill(0);
+    if (own && t) for (let i = 0; i < uv.length; i += 2) { uv[i] *= t.repeat.x; uv[i + 1] *= t.repeat.y; }
+    out.push({ mat: o.material.name, geo: o.geometry.type, pos: Array.from(g.attributes.position.array, v => +v.toFixed(5)), nor: Array.from(g.attributes.normal.array, v => +v.toFixed(3)), uv: uv.map(v => +v.toFixed(5)) });
+  });
+  return { kind, length: sp / PX, meshes: out, pedestals: P.pedestals, sconces: P.sconces, benchZ: P.benchZ };
+}
+
+if (/[?&]debug/.test(location.search)) window.__dbg = { M, hallMats, BAKE, mix: () => applyDaylight(true), get grade() { return grade; } };
+return { init, render, exportPart, pick, setHover, stats, A, PX, Q, get ready() { return ready; } };
 })();

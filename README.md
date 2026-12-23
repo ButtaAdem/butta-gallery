@@ -65,6 +65,7 @@ light follow it. Sunsets shift with the seasons. No location permission is asked
 - `js/projects.js`: your projects and the final piece (the content)
 - `js/gallery.js`: movement, looking, stopping, panel, sitting
 - `js/scene.js`: the 3D building, materials, lights, post-processing
+- `js/hall.js`: loads the Blender hall and mixes its light
 - `js/audio.js`: the music
 - `tex/`: generated textures (marble, damask, coffers, gilt) and the placeholder final painting
 - `models/`: the statues (see Statues)
@@ -79,6 +80,22 @@ light follow it. Sunsets shift with the seasons. No location permission is asked
 - `art/share.jpg`: the picture shown when the link is shared; `favicon.svg`, `art/icon-180.png`: icons
 - Nameplates under paintings use the project's `title`; add `plate: '...'` to a project for a second line
 - `vendor/`: three.js r128 (MIT, see `THREE-LICENSE.txt`)
+
+## The hall itself (Blender)
+The architecture is modelled and lit in Blender, then loaded by `js/hall.js` from `models/hall/`: the entry, one bay (repeated
+for every project, mirrored to alternate sides, so adding a project still needs no Blender) and the grand room. Cycles works out
+three separate lights (daylight through the glass, every lamp, and the sunshine that bounces off the floor) and the
+site mixes them by the visitor's real time of day. `?procedural` shows the plain hall drawn by `js/scene.js` alone, which is also
+what appears if the files can't be loaded.
+
+To change a moulding or a lamp and rebuild (Blender as a Python module: `pip install bpy pillow scipy oidn tbb`):
+
+1. `python3 -m http.server 8765` and `node tools/blender/export.js OUT`: the blueprint, out of `js/scene.js`
+2. `python tools/blender/build.py OUT OUT/hall.blend`: carves it (open `hall.blend` in Blender to look around)
+3. `bash tools/blender/bake_all.sh python OUT/hall.blend OUT/light`: the light, half an hour on four cores
+4. `python tools/blender/pack.py OUT/hall.blend OUT/light models/hall`: squeezes it all for the web
+
+`tools/blender/preview.py` renders any corner of it with any of the lights on.
 
 ## Wallpaper and lamps
 - The paper under each hall painting is cut from a photo of real vintage wallpaper: `python3 tools/make_wallpaper.py <photo> tex/wallpaper.jpg`
