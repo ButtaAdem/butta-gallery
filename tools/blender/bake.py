@@ -10,7 +10,7 @@ for m in bpy.data.materials:
     if m.node_tree: nd = m.node_tree.nodes.new('ShaderNodeTexImage'); nd.image = img; m.node_tree.nodes.active = nd
 def sel(o): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
 for kind in os.environ.get('KIND', 'lm vx').split():
-    o = tgt[part][kind]; sel(o); me = o.data
+    o = tgt[part][kind]; sel(o); me = o.data; sc.cycles.samples = n if kind == 'lm' else n * 8      # one ray bundle per corner and no denoiser: small pieces need many more samples
     # keep the glass-lamp shades solid while their own light is measured
     if kind == 'lm':
         me.uv_layers.active = me.uv_layers['Light']; bpy.ops.object.bake(type='DIFFUSE', pass_filter=flt, target='IMAGE_TEXTURES', margin=0, use_clear=True)

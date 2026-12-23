@@ -1356,7 +1356,7 @@ const _c = new THREE.Color();
 let baked = false;
 const LITBYSTATUE = new Set(['floor', 'niche', 'carrara', 'portoroBlock', 'wall', 'paper', 'damask', 'dado', 'goldSmooth']);
 const HALL_SPEC = { gold: 0.95, goldSmooth: 0.95, giltCarved: 1.0, giltLeaf: 0.95, brass: 0.95, patina: 0.8, goldInlay: 0.9, bronzeDark: 0.8 };   // the panoramas are the real thing, so metal mirrors them one to one
-const hallMats = {};
+const hallMats = {}, tiny = [];             // tiny: carving too fine to make out in the polished floor, so the mirror skips it
 function hallMaterial(name) {
   if (hallMats[name]) return hallMats[name];
   const std = (o) => new THREE.MeshStandardMaterial(o), glide = Q.reflections;
@@ -1378,7 +1378,7 @@ function layFloor(name, geo, z, flip) {          // world position decides the t
 }
 function useBakedHall() {
   const H = GalleryHall; H.shadows = Q.shadows;
-  const gone = new Set(['shadow', 'glow', 'aoEdge']), out = [];
+  const gone = new Set(['shadow', 'glow', 'aoEdge', 'flute', 'giltLeaf', 'giltCarved']), out = [];
   for (const k in H.parts) for (const m of H.parts[k].meshes) gone.add(m.mat);
   for (const o of [L.finale.frame, L.finale.mesh]) o.traverse(q => { q.userData.keep = true; });
   for (const g of [L.hallGroup, L.roomGroup]) g.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.keep && (gone.has(o.material.name) || coveMats.includes(o.material))) out.push(o); });
@@ -1388,6 +1388,7 @@ function useBakedHall() {
     o.matrixAutoUpdate = false; o.userData.noMerge = true;
     if (m.mat === 'floor' || m.mat === 'band') { o.renderOrder = 1; if (!floorMats.includes(o.material)) floorMats.push(o.material); }
     if (m.mat === 'medallion') o.renderOrder = 2;
+    if (m.mat === 'giltLeaf' || m.mat === 'patina' || m.mat === 'velvet' || (m.mat === 'plaster' && m.kind === 'vx')) tiny.push(o);
   } };
   L.baked = [H.build('entry', hallMaterial, -L.boundaries[0] / PX, false, opt), ...L.stations.map((st, k) => H.build('bay', hallMaterial, -L.boundaries[k] / PX, st.side < 0, opt)), H.build('room', hallMaterial, L.hallEndZ, false, opt)];
   for (const b of L.baked) scene.add(b);
@@ -1536,8 +1537,8 @@ function init(container, layout, onProgress) {
     scene.add(reflector);
     const mirror = reflector.onBeforeRender;       // the floor sees the light statues, never the 90,000-triangle ones
     reflector.onBeforeRender = function (...a) {
-      const was = statueMeshes.map(m => m.geometry); statueMeshes.forEach(m => { m.geometry = m.userData.light; });
-      mirror.apply(this, a); statueMeshes.forEach((m, i) => { m.geometry = was[i]; });
+      const was = statueMeshes.map(m => m.geometry); statueMeshes.forEach(m => { m.geometry = m.userData.light; }); tiny.forEach(o => { o.visible = false; });
+      mirror.apply(this, a); tiny.forEach(o => { o.visible = true; }); statueMeshes.forEach((m, i) => { m.geometry = was[i]; });
     };
   }
 

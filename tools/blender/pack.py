@@ -15,11 +15,20 @@ def denoise(a, kind='RTLightmap'):
     oidn.CommitFilter(f); oidn.ExecuteFilter(f); e = oidn.GetDeviceError(d); oidn.ReleaseFilter(f); oidn.ReleaseDevice(d)
     if not r.any(): raise SystemExit(f'denoise failed: {e}')
     return r
+def fill(a, hit):
+    """Fill the gaps between the islands with the soft average of what surrounds them, coarse to fine."""
+    v, w = [a * hit[..., None]], [hit.astype(np.float32)]
+    while v[-1].shape[0] > 1:
+        q = lambda x: x[0::2, 0::2] + x[1::2, 0::2] + x[0::2, 1::2] + x[1::2, 1::2]; sw = q(w[-1]); sv = q(v[-1] * (w[-1][..., None] if len(v) > 1 else 1)); v.append(sv / np.maximum(sw, 1e-9)[..., None]); w.append(np.minimum(sw, 1))
+    up = v[-1]
+    for k in range(len(v) - 2, -1, -1):
+        up = ndimage.uniform_filter(np.repeat(np.repeat(up, 2, 0), 2, 1), (3, 3, 1) if up.shape[0] > 2 else (1, 1, 1)); m = w[k][..., None]; up = v[k] * m + up * (1 - m)
+    return up.astype(np.float32)
 LM = {}
 for p in PARTS:
     for w in RIGS:
         a = np.load(f'{BK}/{p}.{w}.lm.npy').astype(np.float32); hit = a[..., 3] > 0
-        ix = ndimage.distance_transform_edt(~hit, return_distances=False, return_indices=True); LM[p, w] = np.maximum(denoise(a[..., :3][ix[0], ix[1]]), 0)
+        d = np.maximum(denoise(fill(a[..., :3], hit)), 0); LM[p, w] = fill(d, hit)
 VX = {(p, w): np.maximum(np.load(f'{BK}/{p}.{w}.vx.npy').astype(np.float32)[:, :3], 0) for p in PARTS for w in RIGS}
 top = {w: float(max(np.percentile(LM[p, w], 99.7) for p in PARTS)) for w in RIGS}; print('brightest', top)
 enc = lambda a, w: np.sqrt(np.clip(a / top[w], 0, 1))
@@ -40,6 +49,15 @@ for p in PARTS:
         uv = np.empty(nl * 2, np.float32); me.uv_layers['UVMap'].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
         l2 = np.zeros((nl, 2), np.float32)
         if kind == 'lm': l2 = np.empty(nl * 2, np.float32); me.uv_layers['Light'].data.foreach_get('uv', l2); l2 = l2.reshape(-1, 2)
+        if kind == 'vx':                                              # corners buried in the masonry are black and would smear across the face: give them their neighbours' light
+            ps = np.empty(len(me.loops), np.int32); fs = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('loop_start', fs); ft = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('loop_total', ft); ps = np.repeat(np.arange(len(fs)), ft)
+            for it in range(4):
+                lum = sum(VX[p, w].sum(1) / top[w] for w in RIGS); mx = np.maximum.reduceat(lum, fs)[ps]; bur = lum < .16 * mx; ok = ~bur; cnt = np.maximum(np.bincount(ps, ok), 1)
+                vc = np.bincount(lv, bur); vb = vc >= .5 * np.bincount(lv)                                     # nearly every face round this vertex agrees
+                bur &= vb[lv]
+                if not bur.any(): break
+                for w in RIGS:
+                    a = VX[p, w]; mean = np.stack([np.bincount(ps, a[:, k] * ok) for k in range(3)], 1) / cnt[:, None]; b2 = a.copy(); b2[bur] = mean[ps][bur] * .8; VX[p, w] = b2
         tl = np.empty(T * 3, np.int32); me.loop_triangles.foreach_get('loops', tl); tl = tl.reshape(-1, 3); tm = np.empty(T, np.int32); me.loop_triangles.foreach_get('material_index', tm)
         for mi, mat in enumerate(me.materials):
             t = tl[tm == mi].reshape(-1)
